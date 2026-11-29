@@ -234,8 +234,8 @@ namespace AOToolbox.Shell
             Border tab = new Border
             {
                 CornerRadius = new CornerRadius(8, 8, 0, 0),
-                Padding = new Thickness(16, 9, 16, 10),
-                Margin = new Thickness(0, 2, 6, 0),
+                Padding = new Thickness(12, 8, 12, 9),
+                Margin = new Thickness(0, 2, 5, 0),
                 BorderThickness = new Thickness(1, 1, 1, 0),
                 Cursor = Cursors.Hand,
                 ToolTip = tooltip,
@@ -246,7 +246,7 @@ namespace AOToolbox.Shell
             TextBlock txt = new TextBlock
             {
                 Text = label,
-                FontSize = 13,
+                FontSize = 12.5,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = UiTheme.TextMutedBrush
             };

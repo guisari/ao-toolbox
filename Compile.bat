@@ -6,7 +6,11 @@ cd /d "%~dp0"
 set "FW=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319"
 if not exist "%FW%\csc.exe" set "FW=%WINDIR%\Microsoft.NET\Framework\v4.0.30319"
 
-echo [AO Toolbox] Compilando AOToolbox.exe v1.0.0...
+echo [AO Toolbox] Compilando AOToolbox.exe v1.1.0...
+if not exist "cache" mkdir "cache"
+if exist "cache\AOToolbox_prev.bak" del /f /q "cache\AOToolbox_prev.bak" >nul 2>&1
+if exist "AOToolbox.exe" move /y "AOToolbox.exe" "cache\AOToolbox_prev.bak" >nul 2>&1
+
 "%FW%\csc.exe" /nologo /optimize+ /target:winexe /out:"AOToolbox.exe" ^
     /r:"%FW%\System.dll" ^
     /r:"%FW%\System.Core.dll" ^
@@ -19,6 +23,7 @@ echo [AO Toolbox] Compilando AOToolbox.exe v1.0.0...
     "src\AssemblyInfo.cs" ^
     "src\Program.cs" ^
     "src\Core\IToolboxModule.cs" ^
+    "src\Core\AmericasMarketClient.cs" ^
     "src\Core\AppServices.cs" ^
     "src\Core\ModuleSettingsStore.cs" ^
     "src\Core\FormatHelpers.cs" ^
@@ -31,7 +36,16 @@ echo [AO Toolbox] Compilando AOToolbox.exe v1.0.0...
     "src\Modules\CaerleonAdvisor\MarketAnalyzer.cs" ^
     "src\Modules\CaerleonAdvisor\SimuladorWindow.cs" ^
     "src\Modules\CaerleonAdvisor\CaerleonAdvisorView.cs" ^
-    "src\Modules\CaerleonAdvisor\CaerleonAdvisorModule.cs"
+    "src\Modules\CaerleonAdvisor\CaerleonAdvisorModule.cs" ^
+    "src\Modules\RefiningPlanner\RefiningEngine.cs" ^
+    "src\Modules\RefiningPlanner\RefiningPlannerView.cs" ^
+    "src\Modules\RefiningPlanner\RefiningPlannerModule.cs" ^
+    "src\Modules\CraftingPlanner\CraftingEngine.cs" ^
+    "src\Modules\CraftingPlanner\CraftingPlannerView.cs" ^
+    "src\Modules\CraftingPlanner\CraftingPlannerModule.cs" ^
+    "src\Modules\FarmingGuide\FarmingEngine.cs" ^
+    "src\Modules\FarmingGuide\FarmingGuideView.cs" ^
+    "src\Modules\FarmingGuide\FarmingGuideModule.cs"
 
 if errorlevel 1 (
     echo [ERRO] Falha na compilacao.

@@ -6,6 +6,9 @@ using System.Net.Http;
 using System.Windows;
 using AOToolbox.Core;
 using AOToolbox.Modules.CaerleonAdvisor;
+using AOToolbox.Modules.CraftingPlanner;
+using AOToolbox.Modules.FarmingGuide;
+using AOToolbox.Modules.RefiningPlanner;
 using AOToolbox.Shell;
 
 namespace AOToolbox
@@ -34,19 +37,22 @@ namespace AOToolbox
 
             bool smokeTest = HasFlag(args, "--smoke-test");
 
+            AmericasMarketClient marketClient = new AmericasMarketClient(httpClient);
             CatalogManager catalog = new CatalogManager(baseDir);
             catalog.Initialize(httpClient, !smokeTest);
 
             IconCache iconCache = new IconCache(baseDir, httpClient);
             ModuleSettingsStore settingsStore = new ModuleSettingsStore(baseDir);
 
-            AppServices services = new AppServices(baseDir, httpClient, catalog, iconCache, settingsStore);
+            AppServices services = new AppServices(baseDir, httpClient, marketClient, catalog, iconCache, settingsStore);
 
-            // Register all AO Toolbox modules here (each module gets its own top-level tab in ShellWindow)
+            // Register all AO Toolbox modules (each gets its own isolated top-level tab)
             List<IToolboxModule> modules = new List<IToolboxModule>
             {
-                new CaerleonAdvisorModule()
-                // Future modules plug in here cleanly without modifying existing modules
+                new CaerleonAdvisorModule(),
+                new RefiningPlannerModule(),
+                new CraftingPlannerModule(),
+                new FarmingGuideModule()
             };
 
             if (smokeTest)
@@ -54,6 +60,12 @@ namespace AOToolbox
                 try
                 {
                     ShellWindow testShell = new ShellWindow(services, modules);
+                    // Force instantiate every registered module view to validate all XAML templates
+                    for (int i = 0; i < modules.Count; i++)
+                    {
+                        FrameworkElement view = modules[i].CreateView(services);
+                        if (view == null) throw new InvalidOperationException("Null view for " + modules[i].Id);
+                    }
                     File.WriteAllText(Path.Combine(baseDir, "cache", "smoke_ok.txt"),
                         string.Format("OK | Version={0} | Modules={1} | Catalog={2} | Title={3}",
                             AppVersion.Version, modules.Count, catalog.Count, testShell.Title));

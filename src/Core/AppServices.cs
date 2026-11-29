@@ -8,6 +8,7 @@ namespace AOToolbox.Core
     {
         public string BaseDir { get; private set; }
         public HttpClient Http { get; private set; }
+        public AmericasMarketClient Market { get; private set; }
         public CatalogManager Catalog { get; private set; }
         public IconCache Icons { get; private set; }
         public ModuleSettingsStore Settings { get; private set; }
@@ -17,12 +18,14 @@ namespace AOToolbox.Core
         public AppServices(
             string baseDir,
             HttpClient http,
+            AmericasMarketClient market,
             CatalogManager catalog,
             IconCache icons,
             ModuleSettingsStore settings)
         {
             BaseDir = baseDir;
             Http = http;
+            Market = market;
             Catalog = catalog;
             Icons = icons;
             Settings = settings;
