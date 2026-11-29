@@ -35,6 +35,8 @@ namespace AOToolbox.Shell
 
             _services.OwnerWindow = this;
             _services.ToastCallback = ShowToast;
+            _services.NavigateModuleCallback = ActivateModuleTab;
+            _services.OpenRouteInMapCallback = HandleOpenRouteInMap;
 
             Title = AppVersion.FullTitle;
             Width = 1460;
@@ -107,12 +109,34 @@ namespace AOToolbox.Shell
                 else if (e.Key == Key.D2 || e.Key == Key.NumPad2) idx = 1;
                 else if (e.Key == Key.D3 || e.Key == Key.NumPad3) idx = 2;
                 else if (e.Key == Key.D4 || e.Key == Key.NumPad4) idx = 3;
-                else if (e.Key == Key.D5 || e.Key == Key.NumPad5) ActivateModuleTab(HubTabKey);
+                else if (e.Key == Key.D5 || e.Key == Key.NumPad5) idx = 4;
+                else if (e.Key == Key.D6 || e.Key == Key.NumPad6)
+                {
+                    ActivateModuleTab(HubTabKey);
+                    e.Handled = true;
+                    return;
+                }
 
                 if (idx >= 0 && idx < _modules.Count)
                 {
                     ActivateModuleTab(_modules[idx].Id);
                     e.Handled = true;
+                }
+            }
+        }
+
+        private void HandleOpenRouteInMap(RoutePlanRequest request)
+        {
+            if (request == null) return;
+            for (int i = 0; i < _modules.Count; i++)
+            {
+                IRoutePlannerModule routeMod = _modules[i] as IRoutePlannerModule;
+                if (routeMod != null)
+                {
+                    ActivateModuleTab(routeMod.Id);
+                    routeMod.OpenRoute(request);
+                    ShowToast("Rota carregada no Mapa Interativo: " + (request.OriginCity ?? "") + " → " + (request.DestinationCity ?? "Caerleon"));
+                    return;
                 }
             }
         }
@@ -251,7 +275,7 @@ namespace AOToolbox.Shell
             DockPanel.SetDock(rightBar, Dock.Right);
             topDock.Children.Add(rightBar);
 
-            // Center: Top-level Module Tabs
+            // Center: Top-level Module Tabs (wrapped in horizontal ScrollViewer for narrow screens)
             _moduleNavBar = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -267,11 +291,18 @@ namespace AOToolbox.Shell
                 _moduleNavBar.Children.Add(tabBtn);
             }
 
-            Border hubBtn = CreateTopModuleTab(HubTabKey, "Módulos & Sobre", "Gerenciar módulos instalados, atalhos e cache (Ctrl+5)");
+            Border hubBtn = CreateTopModuleTab(HubTabKey, "⚙  Módulos", "Gerenciar módulos instalados, atalhos e cache (Ctrl+6)");
             _navButtons[HubTabKey] = hubBtn;
             _moduleNavBar.Children.Add(hubBtn);
 
-            topDock.Children.Add(_moduleNavBar);
+            ScrollViewer navScroll = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = _moduleNavBar
+            };
+
+            topDock.Children.Add(navScroll);
             topShell.Child = topDock;
             Grid.SetRow(topShell, 0);
             root.Children.Add(topShell);
@@ -288,7 +319,7 @@ namespace AOToolbox.Shell
             Border tab = new Border
             {
                 CornerRadius = new CornerRadius(7, 7, 0, 0),
-                Padding = new Thickness(13, 8, 13, 9),
+                Padding = new Thickness(11, 8, 11, 9),
                 Margin = new Thickness(0, 2, 4, 0),
                 BorderThickness = new Thickness(1, 1, 1, 0),
                 Cursor = Cursors.Hand,
@@ -300,7 +331,7 @@ namespace AOToolbox.Shell
             TextBlock txt = new TextBlock
             {
                 Text = label,
-                FontSize = 12.5,
+                FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = UiTheme.TextMutedBrush
             };
@@ -375,7 +406,7 @@ namespace AOToolbox.Shell
             });
             main.Children.Add(new TextBlock
             {
-                Text = "Atalhos globais: F5 atualiza os preços ao vivo da aba aberta  •  Ctrl+F foca a barra de busca  •  Ctrl+1 a Ctrl+4 alterna entre as ferramentas  •  Clique em qualquer cabeçalho de tabela para ordenar de A–Z ou Z–A.",
+                Text = "Atalhos globais: F5 atualiza os preços ao vivo da aba aberta  •  Ctrl+F foca a barra de busca  •  Ctrl+1 a Ctrl+5 alterna entre as ferramentas  •  Clique em qualquer cabeçalho de tabela para ordenar de A–Z ou Z–A.",
                 FontSize = 12.5,
                 Foreground = UiTheme.TextMutedBrush,
                 TextWrapping = TextWrapping.Wrap,

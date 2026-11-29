@@ -9,6 +9,7 @@ using AOToolbox.Modules.CaerleonAdvisor;
 using AOToolbox.Modules.CraftingPlanner;
 using AOToolbox.Modules.FarmingGuide;
 using AOToolbox.Modules.RefiningPlanner;
+using AOToolbox.Modules.RoutePlanner;
 using AOToolbox.Shell;
 
 namespace AOToolbox
@@ -50,6 +51,7 @@ namespace AOToolbox
             List<IToolboxModule> modules = new List<IToolboxModule>
             {
                 new CaerleonAdvisorModule(),
+                new RoutePlannerModule(),
                 new RefiningPlannerModule(),
                 new CraftingPlannerModule(),
                 new FarmingGuideModule()
@@ -66,9 +68,34 @@ namespace AOToolbox
                         FrameworkElement view = modules[i].CreateView(services);
                         if (view == null) throw new InvalidOperationException("Null view for " + modules[i].Id);
                     }
+
+                    // Validate cross-module route link & multi-city pathfinder
+                    RoutePlanRequest testRouteReq = new RoutePlanRequest
+                    {
+                        OriginCity = "Lymhurst",
+                        Waypoints = new List<string> { "Bridgewatch", "Martlock" },
+                        DestinationCity = "Caerleon",
+                        PreferredStrategy = "underway",
+                        CargoValueSilver = 2450000,
+                        ExpectedProfitSilver = 520000,
+                        CargoUnits = 34,
+                        DistinctItems = 7,
+                        SourceModuleId = "caerleon-advisor",
+                        SourceTitle = "Smoke Test Multi-Cidades"
+                    };
+                    services.OpenRouteInMap(testRouteReq);
+
+                    RoyalContinentGraph gTest = new RoyalContinentGraph();
+                    ComputedRouteResult rUnderway = gTest.ComputeRoute("Martlock", null, "Caerleon", "underway", 1500000);
+                    ComputedRouteResult rSafeRing = gTest.ComputeRoute("Thetford", new string[] { "Martlock", "Bridgewatch" }, "Lymhurst", "safe_only", 5000000);
+                    if (!rUnderway.Found || !rSafeRing.Found || rSafeRing.RedZonesCount != 0)
+                    {
+                        throw new InvalidOperationException("Route planner validation failed.");
+                    }
+
                     File.WriteAllText(Path.Combine(baseDir, "cache", "smoke_ok.txt"),
-                        string.Format("OK | Version={0} | Modules={1} | Catalog={2} | Title={3}",
-                            AppVersion.Version, modules.Count, catalog.Count, testShell.Title));
+                        string.Format("OK | Version={0} | Modules={1} | Zones={2} | MartlockCaerJumps={3} | SafeRingRed={4} | Catalog={5}",
+                            AppVersion.Version, modules.Count, gTest.AllNodes.Count, rUnderway.TotalJumps, rSafeRing.RedZonesCount, catalog.Count));
                     return 0;
                 }
                 catch (Exception ex)

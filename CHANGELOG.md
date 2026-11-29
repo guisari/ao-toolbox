@@ -2,6 +2,18 @@
 
 Todas as mudanças notáveis do projeto **AO Toolbox** serão documentadas neste arquivo.
 
+## [1.2.0] - 2026-11-29
+
+### Adicionado
+- **Novo Módulo `🗺 Mapa & Rotas` (Mapa Interativo & Planejador de Rotas do Continente Real):**
+  - Mapa vetorial interativo nativo com **zoom suave via scroll**, **movimentação por arrasto (pan)**, inspetor flutuante de zonas (bioma, tier, regra de PvP, bônus de cidade e entradas do Subterrâneo) e busca rápida de zonas (`Ctrl+F`).
+  - Seleção direta clicando no mapa: `Clique Esquerdo` define Origem, `Ctrl + Clique Esquerdo` adiciona Parada Intermediária e `Clique Direito` define Destino.
+  - Algoritmo **Dijkstra Multi-Critério** com 4 estratégias: *Recomendada p/ Caerleon (Subterrâneo / Underway)*, *Superfície Anti-Gank (evita gargalos como Wyre Forest)*, *Mais Curta* e *100% Segura (apenas Zonas Azuis e Amarelas)*.
+  - **Otimizador de Coleta Multi-Cidades:** Ordena automaticamente múltiplas Cidades Reais pelo anel externo seguro (risco zero Full-Loot) antes de realizar uma única entrada final de menor risco rumo a Caerleon.
+  - **Consultor de Montaria e Segurança da Carga** integrado + roteiro passo a passo zona a zona copiável com 1 clique.
+- **Integração Direta `Caerleon Advisor` ↔ `Mapa & Rotas`:**
+  - Novos botões **`🗺 Ver Mapa →`** no card de *Rota Selecionada*, **`🗺 Ver Rota no Mapa`** na barra do *Plano de Compra Otimizado* e atalho **`🗺`** individual em cada card comparativo de Cidade Real, transferindo automaticamente origem, paradas multi-cidades, valor investido e lucro estimado para o mapa interativo (com botão de retorno rápido ao Caerleon Advisor).
+
 ## [1.1.1] - 2026-11-29
 
 ### Melhorado (UI / UX)

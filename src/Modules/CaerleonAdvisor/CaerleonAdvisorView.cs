@@ -550,7 +550,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             Border kpi2 = UiControls.CreateKpiCard("RECEITA LÍQUIDA EM CAERLEON", out _kpiRevenue, out revSub, Brushes.White, false);
             revSub.Text = "Impostos e taxas já descontados";
             Border kpi3 = UiControls.CreateKpiCard("LUCRO LÍQUIDO ESTIMADO", out _kpiProfit, out _kpiRoi, UiTheme.GreenBrush, true);
-            Border kpi4 = UiControls.CreateKpiCard("ROTA SELECIONADA", out _kpiRoute, out _kpiRouteSub, UiTheme.GoldBrush, false);
+            Border kpi4 = BuildRouteKpiCardWithMapButton();
 
             Grid.SetColumn(kpi1, 0); kpiGrid.Children.Add(kpi1);
             Grid.SetColumn(kpi2, 2); kpiGrid.Children.Add(kpi2);
@@ -621,6 +621,17 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 UpdateBoughtProgress();
             };
 
+            Button btnOpenMapPlan = new Button
+            {
+                Content = "🗺 Ver Rota no Mapa",
+                Style = (Style)Resources["SecondaryButton"],
+                Margin = new Thickness(0, 0, 6, 0),
+                BorderBrush = UiTheme.GoldDarkBrush,
+                Foreground = UiTheme.GoldBrush,
+                ToolTip = "Demonstrar o caminho exato desta rota e recomendação de montaria no Mapa Interativo"
+            };
+            btnOpenMapPlan.Click += (s, e) => OpenPlanInInteractiveMap(_activeCityPlan);
+
             Button btnCopyList = new Button
             {
                 Content = "Copiar Lista Completa",
@@ -632,6 +643,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             planRightBtns.Children.Add(btnSortPlanAz);
             planRightBtns.Children.Add(btnSortPlanZa);
             planRightBtns.Children.Add(btnUncheckAll);
+            planRightBtns.Children.Add(btnOpenMapPlan);
             planRightBtns.Children.Add(btnCopyList);
             DockPanel.SetDock(planRightBtns, Dock.Right);
             planTop.Children.Add(planRightBtns);
@@ -1095,7 +1107,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
                 Border card = new Border
                 {
-                    Width = 186,
+                    Width = 196,
                     Margin = new Thickness(0, 0, 8, 4),
                     Padding = new Thickness(10, 6, 10, 6),
                     CornerRadius = new CornerRadius(6),
@@ -1105,21 +1117,47 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                     BorderThickness = new Thickness(selected ? 1.5 : 1)
                 };
 
+                CityPlanSummary captured = cityPlan;
                 StackPanel sp = new StackPanel();
                 DockPanel head = new DockPanel();
+
+                Button btnCityMap = new Button
+                {
+                    Content = "🗺",
+                    Style = (Style)Resources["MiniButton"],
+                    Padding = new Thickness(5, 1, 5, 1),
+                    Margin = new Thickness(4, 0, 0, 0),
+                    ToolTip = "Abrir rota " + cityPlan.City + " → Caerleon no Mapa Interativo"
+                };
+                btnCityMap.Click += (s, e) =>
+                {
+                    e.Handled = true;
+                    _activeCityPlan = captured;
+                    RenderPlanAndKpis(_activeCityPlan, resp.Budget);
+                    RenderCityCards(resp);
+                    OpenPlanInInteractiveMap(captured);
+                };
+                DockPanel.SetDock(btnCityMap, Dock.Right);
+                head.Children.Add(btnCityMap);
+
+                TextBlock badgeZv = new TextBlock
+                {
+                    Text = cityPlan.RedZones + " ZV",
+                    FontSize = 10,
+                    Foreground = UiTheme.RedBrush,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Right
+                };
+                DockPanel.SetDock(badgeZv, Dock.Right);
+                head.Children.Add(badgeZv);
+
                 head.Children.Add(new TextBlock
                 {
                     Text = cityPlan.City,
                     FontWeight = FontWeights.Bold,
                     FontSize = 12,
-                    Foreground = selected ? UiTheme.GoldBrush : Brushes.White
-                });
-                head.Children.Add(new TextBlock
-                {
-                    Text = cityPlan.RedZones + " ZV",
-                    FontSize = 10,
-                    Foreground = UiTheme.RedBrush,
-                    HorizontalAlignment = HorizontalAlignment.Right
+                    Foreground = selected ? UiTheme.GoldBrush : Brushes.White,
+                    VerticalAlignment = VerticalAlignment.Center
                 });
                 sp.Children.Add(head);
 
@@ -1140,7 +1178,6 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 });
 
                 card.Child = sp;
-                CityPlanSummary captured = cityPlan;
                 card.MouseLeftButtonUp += (s, e) =>
                 {
                     _activeCityPlan = captured;
@@ -1344,6 +1381,140 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 _lblTaxHint.Text = "Sem Premium — Imposto padrão: 8%";
                 _lblTaxHint.Foreground = UiTheme.WarnBrush;
             }
+        }
+
+        private Border BuildRouteKpiCardWithMapButton()
+        {
+            Border card = new Border
+            {
+                Background = UiTheme.BrushHex("#1C1810"),
+                BorderBrush = UiTheme.GoldDarkBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(14, 10, 14, 10)
+            };
+
+            StackPanel sp = new StackPanel();
+            DockPanel topRow = new DockPanel();
+            Button btnMap = new Button
+            {
+                Content = "🗺 Ver Mapa →",
+                Style = (Style)Resources["MiniButton"],
+                Foreground = UiTheme.GoldBrush,
+                BorderBrush = UiTheme.GoldDarkBrush,
+                Padding = new Thickness(7, 2, 7, 2),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                ToolTip = "Visualizar a rota selecionada e paradas no Mapa Interativo"
+            };
+            btnMap.Click += (s, e) => OpenPlanInInteractiveMap(_activeCityPlan);
+            DockPanel.SetDock(btnMap, Dock.Right);
+            topRow.Children.Add(btnMap);
+
+            topRow.Children.Add(new TextBlock
+            {
+                Text = "ROTA SELECIONADA",
+                FontSize = 10,
+                FontWeight = FontWeights.Bold,
+                Foreground = UiTheme.TextMutedBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            sp.Children.Add(topRow);
+
+            _kpiRoute = new TextBlock
+            {
+                Text = "—",
+                FontSize = 17.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = UiTheme.GoldBrush,
+                Margin = new Thickness(0, 3, 0, 2),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            _kpiRouteSub = new TextBlock
+            {
+                Text = "Aguardando leitura...",
+                FontSize = 11,
+                Foreground = UiTheme.TextMutedBrush,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            sp.Children.Add(_kpiRoute);
+            sp.Children.Add(_kpiRouteSub);
+            card.Child = sp;
+            return card;
+        }
+
+        private void OpenPlanInInteractiveMap(CityPlanSummary plan)
+        {
+            RoutePlanRequest req = new RoutePlanRequest();
+            req.DestinationCity = "Caerleon";
+            req.PreferredStrategy = "underway";
+            req.SourceModuleId = _moduleId;
+
+            long fallbackBudget = FormatHelpers.ParseLongDigits(_txtBudget.Text, 1500000L);
+
+            if (plan != null && plan.Items != null && plan.Items.Count > 0)
+            {
+                // Extract distinct origin cities present in the shopping plan
+                List<string> cities = new List<string>();
+                for (int i = 0; i < plan.Items.Count; i++)
+                {
+                    string c = plan.Items[i].Opportunity != null ? plan.Items[i].Opportunity.OriginCity : null;
+                    if (!string.IsNullOrEmpty(c) && !cities.Any(x => string.Equals(x, c, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        cities.Add(c);
+                    }
+                }
+
+                if (cities.Count == 0 && !plan.City.StartsWith("Multi", StringComparison.OrdinalIgnoreCase))
+                {
+                    cities.Add(plan.City);
+                }
+
+                if (cities.Count > 0)
+                {
+                    req.OriginCity = cities[0];
+                    for (int i = 1; i < cities.Count; i++)
+                    {
+                        req.Waypoints.Add(cities[i]);
+                    }
+                }
+                else
+                {
+                    req.OriginCity = "Martlock";
+                }
+
+                req.CargoValueSilver = plan.TotalInvested > 0 ? plan.TotalInvested : fallbackBudget;
+                req.ExpectedProfitSilver = plan.ExpectedNetProfit;
+                req.CargoUnits = plan.TotalUnits;
+                req.DistinctItems = plan.DistinctItems;
+                req.SourceTitle = cities.Count > 1
+                    ? string.Format("Caerleon Advisor • Multi-Cidades ({0} cidades → Caerleon)", cities.Count)
+                    : string.Format("Caerleon Advisor • {0} → Caerleon", req.OriginCity);
+            }
+            else
+            {
+                string defaultCity = "Martlock";
+                if (plan != null && !string.IsNullOrEmpty(plan.City) && !plan.City.StartsWith("Multi", StringComparison.OrdinalIgnoreCase) && plan.City != "Nenhuma")
+                {
+                    defaultCity = plan.City;
+                }
+                else
+                {
+                    foreach (KeyValuePair<string, CheckBox> kv in _cityChecks)
+                    {
+                        if (kv.Value.IsChecked == true)
+                        {
+                            defaultCity = kv.Key;
+                            break;
+                        }
+                    }
+                }
+
+                req.OriginCity = defaultCity;
+                req.CargoValueSilver = fallbackBudget;
+                req.SourceTitle = "Caerleon Advisor • " + defaultCity + " → Caerleon";
+            }
+
+            _services.OpenRouteInMap(req);
         }
 
         private void FormatBudgetTextBox()
