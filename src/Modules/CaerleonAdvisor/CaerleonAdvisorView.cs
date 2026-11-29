@@ -33,19 +33,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
         private static readonly string[] AllOriginLocations = new string[]
         {
-            "Martlock", "Bridgewatch", "Fort Sterling", "Lymhurst", "Thetford", "Caerleon", "Brecilien"
-        };
-
-        private static readonly string[][] AllDestOptions = new string[][]
-        {
-            new string[] { "Black Market", "Mercado Negro (NPC)" },
-            new string[] { "Caerleon", "Caerleon (Jogadores)" },
-            new string[] { "Martlock", "Martlock" },
-            new string[] { "Bridgewatch", "Bridgewatch" },
-            new string[] { "Fort Sterling", "Fort Sterling" },
-            new string[] { "Lymhurst", "Lymhurst" },
-            new string[] { "Thetford", "Thetford" },
-            new string[] { "Brecilien", "Brecilien" }
+            "Martlock", "Bridgewatch", "Fort Sterling", "Lymhurst", "Thetford", "Brecilien"
         };
 
         private readonly AppServices _services;
@@ -62,11 +50,10 @@ namespace AOToolbox.Modules.CaerleonAdvisor
         private CheckBox _chkOnlyAffordable;
 
         private ComboBox _cmbOriginPreset;
-        private ComboBox _cmbDestPreset;
+        private ComboBox _cmbTargetMarket;
         private ComboBox _cmbRouteMode;
         private ComboBox _cmbBuyMode;
         private ComboBox _cmbSellMode;
-        private CheckBox _chkAllowSameCity;
 
         private ComboBox _cmbMaxAge;
         private ComboBox _cmbMaxShare;
@@ -74,7 +61,6 @@ namespace AOToolbox.Modules.CaerleonAdvisor
         private TextBox _txtMinProfit;
 
         private readonly Dictionary<string, CheckBox> _originChecks = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, CheckBox> _destChecks = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, CheckBox> _catChecks = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<int, CheckBox> _tierChecks = new Dictionary<int, CheckBox>();
         private readonly Dictionary<int, CheckBox> _enchChecks = new Dictionary<int, CheckBox>();
@@ -264,52 +250,48 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             budgetCard.Child = budgetStack;
             form.Children.Add(budgetCard);
 
-            // 2. Strategy Card: Flexible Origin (Buy) & Destination (Sell) Markets
+            // 2. Strategy Card: Origin City & Caerleon Destination Market
             Border stratCard = CreateSectionCard();
             StackPanel stratStack = new StackPanel();
 
             stratStack.Children.Add(CreateLabel("Onde Comprar (Cidade de Origem)"));
             _cmbOriginPreset = CreateCombo(new ComboOption[]
             {
-                new ComboOption { Value = "selected_royals", Label = "5 Cidades Reais (Comparar Melhor)" },
+                new ComboOption { Value = "selected_royals", Label = "5 Cidades Reais (Comparar Melhor Rota)" },
                 new ComboOption { Value = "Martlock", Label = "Apenas Martlock" },
                 new ComboOption { Value = "Bridgewatch", Label = "Apenas Bridgewatch" },
                 new ComboOption { Value = "Fort Sterling", Label = "Apenas Fort Sterling" },
                 new ComboOption { Value = "Lymhurst", Label = "Apenas Lymhurst" },
                 new ComboOption { Value = "Thetford", Label = "Apenas Thetford" },
-                new ComboOption { Value = "Caerleon", Label = "Apenas Caerleon" },
                 new ComboOption { Value = "Brecilien", Label = "Apenas Brecilien" },
-                new ComboOption { Value = "all_cities", Label = "Todas as Cidades (Incl. Caerleon)" },
                 new ComboOption { Value = "custom", Label = "Personalizado (Marcar Abaixo)" }
             }, 0);
             _cmbOriginPreset.SelectionChanged += (s, e) => OnOriginPresetChanged();
             stratStack.Children.Add(_cmbOriginPreset);
 
-            stratStack.Children.Add(CreateLabel("Onde Vender (Mercados de Destino)", 8));
-            _cmbDestPreset = CreateCombo(new ComboOption[]
+            stratStack.Children.Add(CreateLabel("Mercado de Destino em Caerleon", 8));
+            _cmbTargetMarket = CreateCombo(new ComboOption[]
             {
-                new ComboOption { Value = "all_markets", Label = "Todos os Mercados (Reais + Caerleon + BM)" },
-                new ComboOption { Value = "royal_safe", Label = "Só Cidades Reais (Rotas 100% Seguras)" },
-                new ComboOption { Value = "bm_and_caer", Label = "Caerleon (Mercado Negro + Jogadores)" },
-                new ComboOption { Value = "black_market", Label = "Apenas Mercado Negro (NPC Caerleon)" },
-                new ComboOption { Value = "same_city", Label = "Flip na Mesma Cidade (Sem Viagem)" },
-                new ComboOption { Value = "Martlock", Label = "Vender em: Martlock" },
-                new ComboOption { Value = "Bridgewatch", Label = "Vender em: Bridgewatch" },
-                new ComboOption { Value = "Fort Sterling", Label = "Vender em: Fort Sterling" },
-                new ComboOption { Value = "Lymhurst", Label = "Vender em: Lymhurst" },
-                new ComboOption { Value = "Thetford", Label = "Vender em: Thetford" },
-                new ComboOption { Value = "Caerleon", Label = "Vender em: Caerleon (Jogadores)" },
-                new ComboOption { Value = "Brecilien", Label = "Vender em: Brecilien" },
-                new ComboOption { Value = "custom", Label = "Personalizado (Marcar Abaixo)" }
+                new ComboOption { Value = "black_market", Label = "Mercado Negro (NPC - Equipamentos)" },
+                new ComboOption { Value = "caerleon", Label = "Caerleon (Jogadores)" },
+                new ComboOption { Value = "both", Label = "Ambos (Mercado Negro + Caerleon)" }
             }, 0);
-            _cmbDestPreset.SelectionChanged += (s, e) => OnDestPresetChanged();
-            stratStack.Children.Add(_cmbDestPreset);
+            _cmbTargetMarket.SelectionChanged += (s, e) =>
+            {
+                string v = GetComboVal(_cmbTargetMarket);
+                if (v == "caerleon" || v == "both")
+                {
+                    if (_catChecks.ContainsKey("consumables")) _catChecks["consumables"].IsChecked = true;
+                    if (_catChecks.ContainsKey("mounts_materials")) _catChecks["mounts_materials"].IsChecked = true;
+                }
+            };
+            stratStack.Children.Add(_cmbTargetMarket);
 
-            stratStack.Children.Add(CreateLabel("Modo de Carteira", 8));
+            stratStack.Children.Add(CreateLabel("Planejamento de Rota", 8));
             _cmbRouteMode = CreateCombo(new ComboOption[]
             {
-                new ComboOption { Value = "single_city", Label = "Viagem Única (1 Origem → 1 Destino)" },
-                new ComboOption { Value = "multi_city", Label = "Multi-Rotas (Lucro Máximo Geral)" }
+                new ComboOption { Value = "single_city", Label = "Melhor Cidade Única (1 Viagem Direta)" },
+                new ComboOption { Value = "multi_city", Label = "Multi-Cidades (Lucro Máximo Geral)" }
             }, 0);
             stratStack.Children.Add(_cmbRouteMode);
 
@@ -321,7 +303,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             }, 0);
             stratStack.Children.Add(_cmbBuyMode);
 
-            stratStack.Children.Add(CreateLabel("Modo de Venda no Destino", 8));
+            stratStack.Children.Add(CreateLabel("Modo de Venda em Caerleon", 8));
             _cmbSellMode = CreateCombo(new ComboOption[]
             {
                 new ComboOption { Value = "best", Label = "Inteligente (Melhor Opção Validada)" },
@@ -333,10 +315,10 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             stratCard.Child = stratStack;
             form.Children.Add(stratCard);
 
-            // 3. Collapsible Section: Custom Origin & Destination Checkboxes
+            // 3. Collapsible Section: Custom Origin Checkboxes
             StackPanel customCitiesStack = new StackPanel();
-            customCitiesStack.Children.Add(CreateMutedLabel("Marcar Cidades de Compra (Origem):"));
-            WrapPanel origWrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+            customCitiesStack.Children.Add(CreateMutedLabel("Marcar Cidades Reais de Compra:"));
+            WrapPanel origWrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
             for (int i = 0; i < AllOriginLocations.Length; i++)
             {
                 string loc = AllOriginLocations[i];
@@ -355,36 +337,9 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             }
             customCitiesStack.Children.Add(origWrap);
 
-            customCitiesStack.Children.Add(CreateMutedLabel("Marcar Mercados de Venda (Destino):"));
-            WrapPanel destWrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            for (int i = 0; i < AllDestOptions.Length; i++)
-            {
-                string key = AllDestOptions[i][0];
-                string lbl = AllDestOptions[i][1];
-                CheckBox cb = new CheckBox
-                {
-                    Content = lbl,
-                    IsChecked = key != "Brecilien",
-                    Width = 138,
-                    Margin = new Thickness(0, 2, 4, 3)
-                };
-                cb.Checked += (s, e) => { if (!_suppressPresetSync) SelectComboVal(_cmbDestPreset, "custom"); };
-                cb.Unchecked += (s, e) => { if (!_suppressPresetSync) SelectComboVal(_cmbDestPreset, "custom"); };
-                _destChecks[key] = cb;
-                destWrap.Children.Add(cb);
-            }
-            customCitiesStack.Children.Add(destWrap);
-
-            _chkAllowSameCity = new CheckBox
-            {
-                Content = "Incluir flips na mesma cidade (sem viagem)",
-                IsChecked = false
-            };
-            customCitiesStack.Children.Add(_chkAllowSameCity);
-
             form.Children.Add(UiControls.CreateFilterExpander(
-                "Filtro Detalhado de Cidades (Compra & Venda)",
-                "Personalize combinações exatas de mercados de origem e destino",
+                "Cidades de Compra Personalizadas",
+                "Marque exatamente de quais cidades deseja comprar",
                 customCitiesStack,
                 false));
 
@@ -419,8 +374,8 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 new string[] { "hunter_weapons", "Armas Caçador", "1" },
                 new string[] { "mage_weapons", "Armas Mago", "1" },
                 new string[] { "offhands", "Secundárias", "1" },
-                new string[] { "consumables", "Comidas & Poções", "1" },
-                new string[] { "mounts_materials", "Montarias/Refin.", "1" }
+                new string[] { "consumables", "Comidas & Poções", "0" },
+                new string[] { "mounts_materials", "Montarias/Refin.", "0" }
             };
             WrapPanel catWrap = new WrapPanel();
             for (int i = 0; i < cats.Length; i++)
@@ -577,50 +532,6 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 {
                     if (preset == "selected_royals")
                         kv.Value.IsChecked = Array.IndexOf(RoyalFiveCities, kv.Key) >= 0;
-                    else if (preset == "all_cities")
-                        kv.Value.IsChecked = true;
-                    else
-                        kv.Value.IsChecked = string.Equals(kv.Key, preset, StringComparison.OrdinalIgnoreCase);
-                }
-            }
-            finally
-            {
-                _suppressPresetSync = false;
-            }
-        }
-
-        private void OnDestPresetChanged()
-        {
-            if (_suppressPresetSync) return;
-            string preset = GetComboVal(_cmbDestPreset);
-            if (preset == "custom") return;
-
-            _suppressPresetSync = true;
-            try
-            {
-                if (preset == "same_city")
-                {
-                    _chkAllowSameCity.IsChecked = true;
-                    SelectComboVal(_cmbBuyMode, "order");
-                    SelectComboVal(_cmbSellMode, "order");
-                    foreach (KeyValuePair<string, CheckBox> kv in _destChecks)
-                    {
-                        kv.Value.IsChecked = !string.Equals(kv.Key, "Black Market", StringComparison.OrdinalIgnoreCase);
-                    }
-                    return;
-                }
-
-                foreach (KeyValuePair<string, CheckBox> kv in _destChecks)
-                {
-                    if (preset == "all_markets")
-                        kv.Value.IsChecked = !string.Equals(kv.Key, "Brecilien", StringComparison.OrdinalIgnoreCase);
-                    else if (preset == "royal_safe")
-                        kv.Value.IsChecked = Array.IndexOf(RoyalFiveCities, kv.Key) >= 0;
-                    else if (preset == "bm_and_caer")
-                        kv.Value.IsChecked = string.Equals(kv.Key, "Black Market", StringComparison.OrdinalIgnoreCase) ||
-                                             string.Equals(kv.Key, "Caerleon", StringComparison.OrdinalIgnoreCase);
-                    else if (preset == "black_market")
-                        kv.Value.IsChecked = string.Equals(kv.Key, "Black Market", StringComparison.OrdinalIgnoreCase);
                     else
                         kv.Value.IsChecked = string.Equals(kv.Key, preset, StringComparison.OrdinalIgnoreCase);
                 }
@@ -854,7 +765,6 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             _cmbQuickFilter = CreateCombo(new ComboOption[]
             {
                 new ComboOption { Value = "safe", Label = "Filtro: Todos os Confiáveis" },
-                new ComboOption { Value = "zero_red", Label = "Filtro: Só Rotas Seguras (0 ZV)" },
                 new ComboOption { Value = "instant_only", Label = "Filtro: Só Venda Instantânea" },
                 new ComboOption { Value = "high_conf", Label = "Filtro: Só Alta Confiança" },
                 new ComboOption { Value = "all_raw", Label = "Filtro: Mostrar Todos (Incl. Alertas)" }
@@ -1478,8 +1388,8 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             List<string> origins = _originChecks.Where(kv => kv.Value.IsChecked == true).Select(kv => kv.Key).ToList();
             if (origins.Count == 0) origins.Add("Martlock");
 
-            List<string> dests = _destChecks.Where(kv => kv.Value.IsChecked == true).Select(kv => kv.Key).ToList();
-            if (dests.Count == 0) dests.Add("Black Market");
+            string targetMkt = GetComboVal(_cmbTargetMarket);
+            if (string.IsNullOrEmpty(targetMkt)) targetMkt = "black_market";
 
             List<string> cats = _catChecks.Where(kv => kv.Value.IsChecked == true).Select(kv => kv.Key).ToList();
             List<int> tiers = _tierChecks.Where(kv => kv.Value.IsChecked == true).Select(kv => kv.Key).ToList();
@@ -1487,7 +1397,6 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             List<int> quals = _qualChecks.Where(kv => kv.Value.IsChecked == true).Select(kv => kv.Key).ToList();
 
             string origPreset = GetComboVal(_cmbOriginPreset);
-            string destPreset = GetComboVal(_cmbDestPreset);
 
             return new AnalyzeRequest
             {
@@ -1495,14 +1404,11 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 HasPremium = _chkPremium.IsChecked == true,
                 OnlyAffordable = _chkOnlyAffordable.IsChecked == true,
                 OriginPreset = origPreset,
-                DestPreset = destPreset,
-                SameCityOnly = string.Equals(destPreset, "same_city", StringComparison.OrdinalIgnoreCase),
-                AllowSameCityFlip = _chkAllowSameCity.IsChecked == true || string.Equals(destPreset, "same_city", StringComparison.OrdinalIgnoreCase),
+                TargetMarket = targetMkt,
                 RouteMode = GetComboVal(_cmbRouteMode),
                 BuyMode = GetComboVal(_cmbBuyMode),
                 SellMode = GetComboVal(_cmbSellMode),
                 OriginCities = origins.ToArray(),
-                DestMarkets = dests.ToArray(),
                 Categories = cats.ToArray(),
                 Tiers = tiers.Count > 0 ? tiers.ToArray() : new int[] { 4, 5, 6, 7, 8 },
                 Enchants = enchs.Count > 0 ? enchs.ToArray() : new int[] { 0, 1, 2, 3 },
@@ -1525,10 +1431,9 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 _chkPremium.IsChecked = s.HasPremium;
                 UpdatePremiumHint();
                 _chkOnlyAffordable.IsChecked = s.OnlyAffordable;
-                _chkAllowSameCity.IsChecked = s.AllowSameCityFlip;
 
                 SelectComboVal(_cmbOriginPreset, string.IsNullOrEmpty(s.OriginPreset) ? "selected_royals" : s.OriginPreset);
-                SelectComboVal(_cmbDestPreset, string.IsNullOrEmpty(s.DestPreset) ? "all_markets" : s.DestPreset);
+                SelectComboVal(_cmbTargetMarket, string.IsNullOrEmpty(s.TargetMarket) ? "black_market" : s.TargetMarket);
                 SelectComboVal(_cmbRouteMode, s.RouteMode);
                 SelectComboVal(_cmbBuyMode, s.BuyMode);
                 SelectComboVal(_cmbSellMode, s.SellMode);
@@ -1542,11 +1447,6 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 {
                     HashSet<string> set = new HashSet<string>(s.OriginCities, StringComparer.OrdinalIgnoreCase);
                     foreach (KeyValuePair<string, CheckBox> kv in _originChecks) kv.Value.IsChecked = set.Contains(kv.Key);
-                }
-                if (s.DestMarkets != null && s.DestMarkets.Length > 0)
-                {
-                    HashSet<string> set = new HashSet<string>(s.DestMarkets, StringComparer.OrdinalIgnoreCase);
-                    foreach (KeyValuePair<string, CheckBox> kv in _destChecks) kv.Value.IsChecked = set.Contains(kv.Key);
                 }
                 if (s.Categories != null && s.Categories.Length > 0)
                 {
@@ -1728,17 +1628,12 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 {
                     if (kv.Value.IsChecked == true) { defaultOrigin = kv.Key; break; }
                 }
-                string defaultDest = "Caerleon";
-                foreach (KeyValuePair<string, CheckBox> kv in _destChecks)
-                {
-                    if (kv.Value.IsChecked == true) { defaultDest = MarketAnalyzer.GetPhysicalCityForMarket(kv.Key); break; }
-                }
 
                 req.OriginCity = defaultOrigin;
-                req.DestinationCity = defaultDest;
-                req.PreferredStrategy = string.Equals(defaultDest, "Caerleon", StringComparison.OrdinalIgnoreCase) ? "underway" : "safe_only";
+                req.DestinationCity = "Caerleon";
+                req.PreferredStrategy = "underway";
                 req.CargoValueSilver = fallbackBudget;
-                req.SourceTitle = string.Format("Marketflip • {0} → {1}", defaultOrigin, defaultDest);
+                req.SourceTitle = string.Format("Marketflip • {0} → Caerleon", defaultOrigin);
             }
 
             _services.OpenRouteInMap(req);

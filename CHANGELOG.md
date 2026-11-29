@@ -2,6 +2,16 @@
 
 Todas as mudanças notáveis do projeto **AO Toolbox** serão documentadas neste arquivo.
 
+## [1.4.0] - 2026-11-29
+
+### Melhorado & Adicionado
+- **Mapa Interativo Estilo Jogo + Filtro Visual de Recursos:**
+  - Nova renderização cartográfica de alta resolução do **Continente Real** (`RoyalTerrainRenderer`) alinhada às coordenadas oficiais `worldmapposition` da tela `M` do Albion Online (oceano cartografado, linha costeira, relevo sombreado dos 5 biomas, rosa dos ventos, estradas de pedra, brasões de facção e losangos `◇` de segurança com numerais romanos `III`–`VII`).
+  - **Filtro de Coleta de Recursos no Mapa:** Barra superior interativa com ícones oficiais de **Madeira**, **Minério**, **Fibra**, **Pelego** e **Pedra**, filtro por Tier (`T2+`, `T4+`, `T5+`, `T6+`, `Só T7`) e opção `Só ★★★ (Abundante)`, iluminando no mapa onde encontrar cada recurso.
+- **Planejador de Marketflip Enxuto e Focado:**
+  - Mantida a escolha flexível da Cidade de Compra e restaurado o foco de destino exclusivamente em **Mercado Negro (NPC)**, **Caerleon (Jogadores)** ou **Ambos**, garantindo consultas rápidas e recomendações de alta liquidez.
+- **Backup Automático:** Snapshot completo da `v1.4.0` arquivado em `backups/v1.4.0/` (mantendo `v1.2.0` e `v1.3.0`).
+
 ## [1.3.0] - 2026-11-29
 
 ### Adicionado & Evoluído

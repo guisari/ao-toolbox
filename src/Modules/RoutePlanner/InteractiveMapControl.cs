@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using AOToolbox.Core;
 
@@ -12,38 +14,49 @@ namespace AOToolbox.Modules.RoutePlanner
     public class InteractiveMapControl : Border
     {
         private readonly RoyalContinentGraph _graph;
+        private readonly AppServices _services;
         private readonly Grid _viewportGrid;
         private readonly Canvas _mapCanvas;
-        private readonly Canvas _biomeLayer;
+        private readonly Canvas _terrainLayer;
         private readonly Canvas _edgeLayer;
         private readonly Canvas _routeLayer;
+        private readonly Canvas _highlightLayer;
         private readonly Canvas _nodeLayer;
         private readonly Canvas _badgeLayer;
 
         private readonly ScaleTransform _scaleTransform;
         private readonly TranslateTransform _translateTransform;
 
-        private readonly Border _inspectorCard;
         private readonly TextBlock _inspTitle;
         private readonly TextBlock _inspBadges;
+        private readonly TextBlock _inspResources;
         private readonly TextBlock _inspNote;
         private readonly TextBlock _lblZoomPct;
+        private readonly TextBlock _lblResourceMatchCount;
+
+        private readonly Dictionary<string, Border> _resFilterButtons = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<int, Border> _tierFilterButtons = new Dictionary<int, Border>();
 
         private ComputedRouteResult _currentRoute;
-        private int _labelMode = 0; // 0 = Auto (Smart LOD), 1 = All 136 Zones, 2 = Active Route Only
+        private string _activeResourceFilter = ""; // "", "WOOD", "ORE", "FIBER", "HIDE", "ROCK"
+        private int _activeResourceMinTier = 0;    // 0, 4, 5, 6, 7
+        private bool _primaryAbundantOnly = false;
+
+        private int _labelMode = 0; // 0 = Auto (Smart LOD), 1 = All 136 Zones, 2 = Route/Highlighted Only
         private bool _isPanning;
         private Point _panStartMouse;
         private Point _panStartOffset;
 
-        public event Action<RoyalZoneNode, bool> NodeLeftClicked; // (node, ctrlPressed)
+        public event Action<RoyalZoneNode, bool> NodeLeftClicked;
         public event Action<RoyalZoneNode> NodeRightClicked;
 
-        public InteractiveMapControl(RoyalContinentGraph graph)
+        public InteractiveMapControl(RoyalContinentGraph graph, AppServices services)
         {
             _graph = graph;
-            Background = UiTheme.BrushHex("#080C12");
-            BorderBrush = UiTheme.BorderBrush;
-            BorderThickness = new Thickness(1);
+            _services = services;
+            Background = UiTheme.BrushHex("#102233");
+            BorderBrush = UiTheme.GoldDarkBrush;
+            BorderThickness = new Thickness(1.2);
             CornerRadius = new CornerRadius(8);
             ClipToBounds = true;
 
@@ -64,21 +77,27 @@ namespace AOToolbox.Modules.RoutePlanner
             tg.Children.Add(_translateTransform);
             _mapCanvas.RenderTransform = tg;
 
-            _biomeLayer = new Canvas { IsHitTestVisible = false };
+            _terrainLayer = new Canvas { IsHitTestVisible = false };
             _edgeLayer = new Canvas { IsHitTestVisible = false };
             _routeLayer = new Canvas { IsHitTestVisible = false };
+            _highlightLayer = new Canvas { IsHitTestVisible = false };
             _nodeLayer = new Canvas();
             _badgeLayer = new Canvas { IsHitTestVisible = false };
 
-            _mapCanvas.Children.Add(_biomeLayer);
+            _mapCanvas.Children.Add(_terrainLayer);
             _mapCanvas.Children.Add(_edgeLayer);
             _mapCanvas.Children.Add(_routeLayer);
+            _mapCanvas.Children.Add(_highlightLayer);
             _mapCanvas.Children.Add(_nodeLayer);
             _mapCanvas.Children.Add(_badgeLayer);
 
             _viewportGrid.Children.Add(_mapCanvas);
 
-            // Top-Left Legend Overlay
+            // Top Resource Filter Bar (In-Game Style with Albion Icons)
+            Border resFilterOverlay = BuildResourceFilterOverlay(out _lblResourceMatchCount);
+            _viewportGrid.Children.Add(resFilterOverlay);
+
+            // Bottom-Right Legend Overlay
             Border legendOverlay = BuildLegendOverlay();
             _viewportGrid.Children.Add(legendOverlay);
 
@@ -87,14 +106,14 @@ namespace AOToolbox.Modules.RoutePlanner
             _viewportGrid.Children.Add(zoomToolbar);
 
             // Bottom-Left Hover Zone Inspector Card
-            _inspectorCard = BuildInspectorCard(out _inspTitle, out _inspBadges, out _inspNote);
-            _viewportGrid.Children.Add(_inspectorCard);
+            Border inspectorCard = BuildInspectorCard(out _inspTitle, out _inspBadges, out _inspResources, out _inspNote);
+            _viewportGrid.Children.Add(inspectorCard);
 
             Child = _viewportGrid;
 
-            DrawBiomesAndGrid();
-            DrawBaseEdges();
-            DrawNodes();
+            DrawPaintedTerrainAndCompass();
+            DrawCobblestoneRoads();
+            RedrawDynamicLayers();
 
             _viewportGrid.MouseWheel += OnViewportMouseWheel;
             _viewportGrid.MouseLeftButtonDown += OnViewportMouseLeftDown;
@@ -106,8 +125,16 @@ namespace AOToolbox.Modules.RoutePlanner
         public void RenderRoute(ComputedRouteResult route)
         {
             _currentRoute = route;
-            DrawActiveRouteOverlay();
-            DrawNodes();
+            RedrawDynamicLayers();
+        }
+
+        public void SetResourceFilter(string resourceCode, int minTier, bool primaryOnly)
+        {
+            _activeResourceFilter = resourceCode ?? "";
+            _activeResourceMinTier = minTier;
+            _primaryAbundantOnly = primaryOnly;
+            UpdateFilterButtonsVisualState();
+            RedrawDynamicLayers();
         }
 
         public void FitMapToViewport()
@@ -116,46 +143,225 @@ namespace AOToolbox.Modules.RoutePlanner
             double vh = _viewportGrid.ActualHeight;
             if (vw < 100 || vh < 100) return;
 
-            double sx = (vw - 24.0) / RoyalContinentGraph.MapWidth;
-            double sy = (vh - 24.0) / RoyalContinentGraph.MapHeight;
+            double sx = (vw - 20.0) / RoyalContinentGraph.MapWidth;
+            double sy = (vh - 54.0) / RoyalContinentGraph.MapHeight;
             double scale = Math.Min(sx, sy);
-            scale = Math.Max(0.32, Math.Min(1.8, scale));
+            scale = Math.Max(0.32, Math.Min(1.85, scale));
 
             _scaleTransform.ScaleX = scale;
             _scaleTransform.ScaleY = scale;
             _translateTransform.X = (vw - RoyalContinentGraph.MapWidth * scale) / 2.0;
-            _translateTransform.Y = (vh - RoyalContinentGraph.MapHeight * scale) / 2.0;
+            _translateTransform.Y = 38.0 + (vh - 46.0 - RoyalContinentGraph.MapHeight * scale) / 2.0;
             UpdateZoomLabel();
+            RedrawDynamicLayers();
         }
 
-        private Border BuildLegendOverlay()
+        private Border BuildResourceFilterOverlay(out TextBlock matchCountLabel)
+        {
+            Border bar = new Border
+            {
+                Background = UiTheme.BrushHex("#EC0D131E"),
+                BorderBrush = UiTheme.GoldDarkBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(9, 5, 9, 5),
+                Margin = new Thickness(10, 8, 220, 0),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top
+            };
+
+            WrapPanel wrap = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+
+            wrap.Children.Add(new TextBlock
+            {
+                Text = "DESTACAR RECURSOS:",
+                FontSize = 10,
+                FontWeight = FontWeights.Bold,
+                Foreground = UiTheme.GoldBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 7, 0)
+            });
+
+            string[][] resDefs = new string[][]
+            {
+                new string[] { "", "Todos", "" },
+                new string[] { "WOOD", "Madeira", "T6_WOOD" },
+                new string[] { "ORE", "Minério", "T6_ORE" },
+                new string[] { "FIBER", "Fibra", "T6_FIBER" },
+                new string[] { "HIDE", "Pelego", "T6_HIDE" },
+                new string[] { "ROCK", "Pedra", "T6_ROCK" }
+            };
+
+            for (int i = 0; i < resDefs.Length; i++)
+            {
+                string code = resDefs[i][0];
+                string label = resDefs[i][1];
+                string iconId = resDefs[i][2];
+
+                Border pill = new Border
+                {
+                    CornerRadius = new CornerRadius(5),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(7, 3, 8, 3),
+                    Margin = new Thickness(0, 1, 4, 1),
+                    Cursor = Cursors.Hand
+                };
+
+                StackPanel sp = new StackPanel { Orientation = Orientation.Horizontal };
+                if (!string.IsNullOrEmpty(iconId) && _services != null && _services.Icons != null)
+                {
+                    string url = "https://render.albiononline.com/v1/item/" + iconId + ".png?size=48";
+                    AsyncItemIcon asyncIcon = _services.Icons.GetIcon(iconId, 1, url);
+                    Image img = new Image
+                    {
+                        Width = 17,
+                        Height = 17,
+                        Margin = new Thickness(0, 0, 4, 0),
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    img.SetBinding(Image.SourceProperty, new Binding("Source") { Source = asyncIcon });
+                    sp.Children.Add(img);
+                }
+
+                sp.Children.Add(new TextBlock
+                {
+                    Text = label,
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = UiTheme.TextMainBrush,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                pill.Child = sp;
+
+                string capCode = code;
+                pill.MouseLeftButtonUp += (s, e) =>
+                {
+                    e.Handled = true;
+                    string next = string.Equals(_activeResourceFilter, capCode, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(capCode)
+                        ? ""
+                        : capCode;
+                    SetResourceFilter(next, _activeResourceMinTier, _primaryAbundantOnly);
+                };
+
+                _resFilterButtons[code] = pill;
+                wrap.Children.Add(pill);
+            }
+
+            // Separator
+            wrap.Children.Add(new Border
+            {
+                Width = 1,
+                Height = 18,
+                Background = UiTheme.BorderBrush,
+                Margin = new Thickness(4, 0, 7, 0)
+            });
+
+            int[] tiers = new int[] { 0, 4, 5, 6, 7 };
+            string[] tierLabels = new string[] { "T2+", "T4+", "T5+", "T6+", "Só T7" };
+            for (int i = 0; i < tiers.Length; i++)
+            {
+                int tVal = tiers[i];
+                Border tPill = new Border
+                {
+                    CornerRadius = new CornerRadius(4),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(6, 2, 6, 2),
+                    Margin = new Thickness(0, 1, 3, 1),
+                    Cursor = Cursors.Hand,
+                    ToolTip = "Filtrar mapas que possuam este Tier de recurso"
+                };
+                tPill.Child = new TextBlock
+                {
+                    Text = tierLabels[i],
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = UiTheme.TextMainBrush
+                };
+                int capTier = tVal;
+                tPill.MouseLeftButtonUp += (s, e) =>
+                {
+                    e.Handled = true;
+                    SetResourceFilter(_activeResourceFilter, capTier, _primaryAbundantOnly);
+                };
+                _tierFilterButtons[tVal] = tPill;
+                wrap.Children.Add(tPill);
+            }
+
+            CheckBox chkPrimary = new CheckBox
+            {
+                Content = "Só ★★★ (Abundante)",
+                FontSize = 10.5,
+                Foreground = UiTheme.GoldBrush,
+                Margin = new Thickness(6, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Mostrar apenas mapas onde o recurso é PRIMÁRIO (maior densidade e monstros de recurso)"
+            };
+            chkPrimary.Checked += (s, e) => SetResourceFilter(_activeResourceFilter, _activeResourceMinTier, true);
+            chkPrimary.Unchecked += (s, e) => SetResourceFilter(_activeResourceFilter, _activeResourceMinTier, false);
+            wrap.Children.Add(chkPrimary);
+
+            matchCountLabel = new TextBlock
+            {
+                Text = "",
+                FontSize = 10.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = UiTheme.GreenBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0)
+            };
+            wrap.Children.Add(matchCountLabel);
+
+            bar.Child = wrap;
+            UpdateFilterButtonsVisualState();
+            return bar;
+        }
+
+        private void UpdateFilterButtonsVisualState()
+        {
+            foreach (KeyValuePair<string, Border> kv in _resFilterButtons)
+            {
+                bool active = string.Equals(kv.Key, _activeResourceFilter ?? "", StringComparison.OrdinalIgnoreCase);
+                kv.Value.Background = active ? UiTheme.BrushHex("#2D2412") : UiTheme.BrushHex("#162030");
+                kv.Value.BorderBrush = active ? UiTheme.GoldBrush : UiTheme.BrushHex("#2A3B56");
+            }
+            foreach (KeyValuePair<int, Border> kv in _tierFilterButtons)
+            {
+                bool active = kv.Key == _activeResourceMinTier;
+                kv.Value.Background = active ? UiTheme.BrushHex("#2D2412") : UiTheme.BrushHex("#162030");
+                kv.Value.BorderBrush = active ? UiTheme.GoldBrush : UiTheme.BrushHex("#2A3B56");
+                TextBlock tb = kv.Value.Child as TextBlock;
+                if (tb != null) tb.Foreground = active ? UiTheme.GoldBrush : UiTheme.TextMutedBrush;
+            }
+        }
+
+        private static Border BuildLegendOverlay()
         {
             Border b = new Border
             {
-                Background = UiTheme.BrushHex("#D90C111B"),
+                Background = UiTheme.BrushHex("#E20C111B"),
                 BorderBrush = UiTheme.BorderBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(7),
-                Padding = new Thickness(10, 7, 10, 7),
-                Margin = new Thickness(10, 10, 0, 0),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Top,
+                Padding = new Thickness(10, 6, 10, 6),
+                Margin = new Thickness(0, 0, 10, 10),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Bottom,
                 IsHitTestVisible = false
             };
 
             StackPanel sp = new StackPanel();
             WrapPanel row1 = new WrapPanel();
-            row1.Children.Add(CreateLegendDot("#F0B429", "Cidade Real"));
-            row1.Children.Add(CreateLegendDot("#3B82F6", "Azul (Segura)"));
-            row1.Children.Add(CreateLegendDot("#F59E0B", "Amarela (Nocaute)"));
-            row1.Children.Add(CreateLegendDot("#EF4444", "Vermelha (Full-Loot)"));
-            row1.Children.Add(CreateLegendDot("#A855F7", "Subterrâneo (Túnel)"));
+            row1.Children.Add(CreateLegendDiamond("#F0B429", "Cidade"));
+            row1.Children.Add(CreateLegendDiamond("#2563EB", "Azul (Segura)"));
+            row1.Children.Add(CreateLegendDiamond("#D97706", "Amarela (Nocaute)"));
+            row1.Children.Add(CreateLegendDiamond("#DC2626", "Vermelha (Full-Loot)"));
+            row1.Children.Add(CreateLegendDiamond("#9333EA", "Túnel / Underway"));
             sp.Children.Add(row1);
 
             sp.Children.Add(new TextBlock
             {
-                Text = "Clique Esq.: Origem  •  Ctrl+Clique: +Parada  •  Clique Dir.: Destino  •  Arrastar/Scroll: Mover e Zoom",
-                FontSize = 10,
+                Text = "Clique Esq.: Origem  •  Ctrl+Clique: +Parada  •  Clique Dir.: Destino  •  Scroll/Arrastar: Zoom e Mover",
+                FontSize = 9.5,
                 Foreground = UiTheme.TextMutedBrush,
                 Margin = new Thickness(0, 3, 0, 0)
             });
@@ -164,25 +370,30 @@ namespace AOToolbox.Modules.RoutePlanner
             return b;
         }
 
-        private static StackPanel CreateLegendDot(string hex, string label)
+        private static StackPanel CreateLegendDiamond(string hex, string label)
         {
             StackPanel sp = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 0, 10, 0)
+                Margin = new Thickness(0, 0, 9, 0)
             };
-            sp.Children.Add(new Ellipse
+            Rectangle rect = new Rectangle
             {
                 Width = 8,
                 Height = 8,
                 Fill = UiTheme.BrushHex(hex),
+                Stroke = Brushes.Black,
+                StrokeThickness = 0.8,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 4, 0)
-            });
+                Margin = new Thickness(2, 0, 5, 0),
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new RotateTransform(45)
+            };
+            sp.Children.Add(rect);
             sp.Children.Add(new TextBlock
             {
                 Text = label,
-                FontSize = 10.5,
+                FontSize = 10,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = UiTheme.TextMainBrush
             });
@@ -193,12 +404,12 @@ namespace AOToolbox.Modules.RoutePlanner
         {
             Border bar = new Border
             {
-                Background = UiTheme.BrushHex("#E00C111B"),
+                Background = UiTheme.BrushHex("#EC0D131E"),
                 BorderBrush = UiTheme.BorderBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(7),
                 Padding = new Thickness(6, 4, 6, 4),
-                Margin = new Thickness(0, 10, 10, 0),
+                Margin = new Thickness(0, 8, 10, 0),
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top
             };
@@ -206,12 +417,12 @@ namespace AOToolbox.Modules.RoutePlanner
             StackPanel row = new StackPanel { Orientation = Orientation.Horizontal };
 
             Button btnLabels = CreateMapToolButton("Nomes: Auto");
-            btnLabels.Margin = new Thickness(0, 0, 6, 0);
+            btnLabels.Margin = new Thickness(0, 0, 5, 0);
             btnLabels.Click += (s, e) =>
             {
                 _labelMode = (_labelMode + 1) % 3;
-                btnLabels.Content = _labelMode == 0 ? "Nomes: Auto" : (_labelMode == 1 ? "Nomes: Todos (136)" : "Nomes: Só Rota");
-                DrawNodes();
+                btnLabels.Content = _labelMode == 0 ? "Nomes: Auto" : (_labelMode == 1 ? "Nomes: Todos" : "Nomes: Foco");
+                RedrawDynamicLayers();
             };
 
             Button btnMinus = CreateMapToolButton(" − ");
@@ -224,14 +435,15 @@ namespace AOToolbox.Modules.RoutePlanner
                 FontWeight = FontWeights.SemiBold,
                 Foreground = UiTheme.GoldBrush,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(7, 0, 7, 0)
+                Margin = new Thickness(6, 0, 6, 0)
             };
 
             Button btnPlus = CreateMapToolButton(" + ");
             btnPlus.Click += (s, e) => ZoomAroundCenter(1.18);
 
-            Button btnReset = CreateMapToolButton("⟲ Centralizar");
-            btnReset.Margin = new Thickness(6, 0, 0, 0);
+            Button btnReset = CreateMapToolButton("⟲");
+            btnReset.ToolTip = "Centralizar Continente Real";
+            btnReset.Margin = new Thickness(5, 0, 0, 0);
             btnReset.Click += (s, e) => FitMapToViewport();
 
             row.Children.Add(btnLabels);
@@ -246,7 +458,7 @@ namespace AOToolbox.Modules.RoutePlanner
 
         private static Button CreateMapToolButton(string text)
         {
-            Button b = new Button
+            return new Button
             {
                 Content = text,
                 FontSize = 11,
@@ -258,20 +470,23 @@ namespace AOToolbox.Modules.RoutePlanner
                 Padding = new Thickness(7, 3, 7, 3),
                 Cursor = Cursors.Hand
             };
-            return b;
         }
 
-        private static Border BuildInspectorCard(out TextBlock title, out TextBlock badges, out TextBlock note)
+        private static Border BuildInspectorCard(
+            out TextBlock title,
+            out TextBlock badges,
+            out TextBlock resources,
+            out TextBlock note)
         {
             Border card = new Border
             {
-                Background = UiTheme.BrushHex("#EA0E1522"),
+                Background = UiTheme.BrushHex("#EE0D1420"),
                 BorderBrush = UiTheme.GoldDarkBrush,
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(7),
+                CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(11, 8, 11, 8),
                 Margin = new Thickness(10, 0, 0, 10),
-                MaxWidth = 420,
+                MaxWidth = 435,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Bottom,
                 IsHitTestVisible = false
@@ -280,143 +495,134 @@ namespace AOToolbox.Modules.RoutePlanner
             StackPanel sp = new StackPanel();
             title = new TextBlock
             {
-                Text = "Continente Real de Albion Online",
+                Text = "Continente Real — Mapa Oficial",
                 FontSize = 12.5,
                 FontWeight = FontWeights.Bold,
                 Foreground = UiTheme.GoldBrush
             };
             badges = new TextBlock
             {
-                Text = "Passe o mouse sobre qualquer zona para inspecionar segurança, bioma e entradas do Subterrâneo.",
+                Text = "Passe o mouse sobre qualquer mapa para ver segurança, recursos e conexões.",
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = UiTheme.TextMainBrush,
                 Margin = new Thickness(0, 2, 0, 2),
                 TextWrapping = TextWrapping.Wrap
             };
+            resources = new TextBlock
+            {
+                Text = "Use a barra superior para destacar onde encontrar Madeira, Minério, Fibra, Pelego ou Pedra!",
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = UiTheme.GreenBrush,
+                Margin = new Thickness(0, 0, 0, 2),
+                TextWrapping = TextWrapping.Wrap
+            };
             note = new TextBlock
             {
-                Text = "Clique com o botão esquerdo para definir a Origem ou botão direito para definir o Destino.",
+                Text = "Clique Esq. = Origem  •  Ctrl+Clique = +Parada  •  Clique Dir. = Destino.",
                 FontSize = 10.5,
                 Foreground = UiTheme.TextMutedBrush,
                 TextWrapping = TextWrapping.Wrap
             };
             sp.Children.Add(title);
             sp.Children.Add(badges);
+            sp.Children.Add(resources);
             sp.Children.Add(note);
             card.Child = sp;
             return card;
         }
 
-        private void DrawBiomesAndGrid()
+        private void DrawPaintedTerrainAndCompass()
         {
-            _biomeLayer.Children.Clear();
+            _terrainLayer.Children.Clear();
 
-            SolidColorBrush gridStroke = UiTheme.BrushHex("#101926");
-            for (double x = 0; x <= RoyalContinentGraph.MapWidth; x += 120)
-            {
-                _biomeLayer.Children.Add(new Line
-                {
-                    X1 = x, Y1 = 0, X2 = x, Y2 = RoyalContinentGraph.MapHeight,
-                    Stroke = gridStroke, StrokeThickness = 1
-                });
-            }
-            for (double y = 0; y <= RoyalContinentGraph.MapHeight; y += 120)
-            {
-                _biomeLayer.Children.Add(new Line
-                {
-                    X1 = 0, Y1 = y, X2 = RoyalContinentGraph.MapWidth, Y2 = y,
-                    Stroke = gridStroke, StrokeThickness = 1
-                });
-            }
+            string baseDir = _services != null ? _services.BaseDir : null;
+            BitmapSource bmp = RoyalTerrainRenderer.GetOrCreateTerrainImage(baseDir, _graph);
 
-            // Continent Island Silhouette Backdrop matching 1680x1480 world.xml layout
-            Ellipse continentBase = new Ellipse
+            Image terrainImg = new Image
             {
-                Width = 1520,
-                Height = 1340,
-                Fill = UiTheme.BrushHex("#0D141F"),
-                Stroke = UiTheme.BrushHex("#1A2639"),
-                StrokeThickness = 2
+                Source = bmp,
+                Width = RoyalContinentGraph.MapWidth,
+                Height = RoyalContinentGraph.MapHeight,
+                Stretch = Stretch.Fill
             };
-            Canvas.SetLeft(continentBase, 80);
-            Canvas.SetTop(continentBase, 65);
-            _biomeLayer.Children.Add(continentBase);
+            RenderOptions.SetBitmapScalingMode(terrainImg, BitmapScalingMode.HighQuality);
+            Canvas.SetLeft(terrainImg, 0);
+            Canvas.SetTop(terrainImg, 0);
+            _terrainLayer.Children.Add(terrainImg);
 
-            // Real world.xml Biome Regions:
-            // Fort Sterling (Top/North: ~732, 259), Thetford (West/NW: ~274, 558), Martlock (SW: ~498, 1045),
-            // Bridgewatch (SE/South: ~1186, 1160), Lymhurst (East/NE: ~1274, 461), Caerleon (Center: ~837, 782)
-            AddBiomeAura(440, 80, 650, 410, "#1C1E3350", "MONTANHA (FORT STERLING)");
-            AddBiomeAura(95, 340, 460, 560, "#18103329", "PÂNTANO (THETFORD)");
-            AddBiomeAura(320, 860, 560, 510, "#1A222D3D", "PLANALTO (MARTLOCK)");
-            AddBiomeAura(860, 860, 660, 520, "#1D382612", "ESTEPE (BRIDGEWATCH)");
-            AddBiomeAura(960, 180, 620, 600, "#19153620", "FLORESTA (LYMHURST)");
+            // Cartographic Region Watermarks in Ocean / Biomes
+            AddMapWatermark("OCEANO REAL", 1360, 185, 16, "#3894A3B8");
+            AddMapWatermark("PÂNTANOS DE THETFORD", 430, 225, 12, "#55CBD5E1");
+            AddMapWatermark("MONTANHAS DE FORT STERLING", 965, 220, 12, "#65F1F5F9");
+            AddMapWatermark("FLORESTAS DE LYMHURST", 1320, 995, 12, "#55CBD5E1");
+            AddMapWatermark("ESTEPES DE BRIDGEWATCH", 760, 1295, 12, "#55FDE68A");
+            AddMapWatermark("PLANALTOS DE MARTLOCK", 195, 835, 12, "#55CBD5E1");
 
-            // Central Red Zone Danger Ring Aura around Caerleon
-            Ellipse redRing = new Ellipse
+            // Medieval Compass Rose (Bottom-Left Ocean)
+            Canvas compass = BuildCompassRose();
+            Canvas.SetLeft(compass, 145);
+            Canvas.SetTop(compass, 1210);
+            _terrainLayer.Children.Add(compass);
+        }
+
+        private void AddMapWatermark(string text, double x, double y, double fontSize, string hexColor)
+        {
+            TextBlock tb = new TextBlock
             {
-                Width = 680,
-                Height = 600,
-                Fill = UiTheme.BrushHex("#194B1117"),
-                Stroke = UiTheme.BrushHex("#367F1D1D"),
-                StrokeThickness = 1.5,
-                StrokeDashArray = new DoubleCollection(new double[] { 6, 4 })
+                Text = text,
+                FontSize = fontSize,
+                FontWeight = FontWeights.ExtraBold,
+                Foreground = UiTheme.BrushHex(hexColor)
             };
-            Canvas.SetLeft(redRing, 495);
-            Canvas.SetTop(redRing, 465);
-            _biomeLayer.Children.Add(redRing);
+            Canvas.SetLeft(tb, x);
+            Canvas.SetTop(tb, y);
+            _terrainLayer.Children.Add(tb);
+        }
 
-            TextBlock redRingLabel = new TextBlock
+        private static Canvas BuildCompassRose()
+        {
+            Canvas c = new Canvas { Width = 90, Height = 90 };
+            Ellipse outer = new Ellipse
             {
-                Text = "ANEL CENTRAL VERMELHO FULL-LOOT (CAERLEON)",
+                Width = 76,
+                Height = 76,
+                Stroke = UiTheme.BrushHex("#66F0B429"),
+                StrokeThickness = 1.4,
+                Fill = UiTheme.BrushHex("#280B121C")
+            };
+            Canvas.SetLeft(outer, 7);
+            Canvas.SetTop(outer, 7);
+            c.Children.Add(outer);
+
+            Polygon northStar = new Polygon
+            {
+                Points = new PointCollection
+                {
+                    new Point(45, 10), new Point(51, 39), new Point(80, 45), new Point(51, 51),
+                    new Point(45, 80), new Point(39, 51), new Point(10, 45), new Point(39, 39)
+                },
+                Fill = UiTheme.BrushHex("#60F0B429"),
+                Stroke = UiTheme.BrushHex("#99F0B429"),
+                StrokeThickness = 1
+            };
+            c.Children.Add(northStar);
+
+            TextBlock nLbl = new TextBlock
+            {
+                Text = "N",
                 FontSize = 11,
-                FontWeight = FontWeights.Bold,
-                Foreground = UiTheme.BrushHex("#7DF87171")
+                FontWeight = FontWeights.ExtraBold,
+                Foreground = UiTheme.GoldBrush
             };
-            Canvas.SetLeft(redRingLabel, 700);
-            Canvas.SetTop(redRingLabel, 478);
-            _biomeLayer.Children.Add(redRingLabel);
-
-            // Brecilien Mists Inset Box (Top-Left)
-            Border mistsBox = new Border
-            {
-                Width = 152,
-                Height = 92,
-                CornerRadius = new CornerRadius(8),
-                Background = UiTheme.BrushHex("#1C2B193E"),
-                BorderBrush = UiTheme.BrushHex("#4E6B21A8"),
-                BorderThickness = new Thickness(1)
-            };
-            Canvas.SetLeft(mistsBox, 22);
-            Canvas.SetTop(mistsBox, 50);
-            _biomeLayer.Children.Add(mistsBox);
+            Canvas.SetLeft(nLbl, 40.5);
+            Canvas.SetTop(nLbl, -4);
+            c.Children.Add(nLbl);
+            return c;
         }
 
-        private void AddBiomeAura(double left, double top, double width, double height, string argbHex, string label)
-        {
-            Ellipse el = new Ellipse
-            {
-                Width = width,
-                Height = height,
-                Fill = UiTheme.BrushHex(argbHex)
-            };
-            Canvas.SetLeft(el, left);
-            Canvas.SetTop(el, top);
-            _biomeLayer.Children.Add(el);
-
-            TextBlock txt = new TextBlock
-            {
-                Text = label,
-                FontSize = 9.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = UiTheme.BrushHex("#488B9BB4")
-            };
-            Canvas.SetLeft(txt, left + width * 0.26);
-            Canvas.SetTop(txt, top + 16);
-            _biomeLayer.Children.Add(txt);
-        }
-
-        private void DrawBaseEdges()
+        private void DrawCobblestoneRoads()
         {
             _edgeLayer.Children.Clear();
             IList<RoyalZoneEdge> edges = _graph.AllEdges;
@@ -428,36 +634,55 @@ namespace AOToolbox.Modules.RoutePlanner
                 RoyalZoneNode b = _graph.GetNode(e.ToId);
                 if (a == null || b == null) continue;
 
-                Line line = new Line
-                {
-                    X1 = a.X,
-                    Y1 = a.Y,
-                    X2 = b.X,
-                    Y2 = b.Y,
-                    StrokeThickness = e.IsUnderwayTunnel ? 1.7 : 1.5
-                };
-
                 if (e.IsUnderwayTunnel)
                 {
-                    line.Stroke = UiTheme.BrushHex("#7E6B21A8");
-                    line.StrokeDashArray = new DoubleCollection(new double[] { 4, 3 });
+                    Line tunnelLine = new Line
+                    {
+                        X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y,
+                        Stroke = UiTheme.BrushHex("#95A855F7"),
+                        StrokeThickness = 2.0,
+                        StrokeDashArray = new DoubleCollection(new double[] { 4, 3 })
+                    };
+                    _edgeLayer.Children.Add(tunnelLine);
                 }
                 else if (e.IsMistsPortal)
                 {
-                    line.Stroke = UiTheme.BrushHex("#558B5CF6");
-                    line.StrokeDashArray = new DoubleCollection(new double[] { 2, 4 });
-                }
-                else if (a.IsLethal || b.IsLethal)
-                {
-                    line.Stroke = UiTheme.BrushHex("#487F1D1D");
+                    Line mistsLine = new Line
+                    {
+                        X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y,
+                        Stroke = UiTheme.BrushHex("#66A78BFA"),
+                        StrokeThickness = 1.6,
+                        StrokeDashArray = new DoubleCollection(new double[] { 2, 4 })
+                    };
+                    _edgeLayer.Children.Add(mistsLine);
                 }
                 else
                 {
-                    line.Stroke = UiTheme.BrushHex("#38334A6B");
-                }
+                    // Albion-style dark road casing + warm cobblestone/dirt center
+                    Line casing = new Line
+                    {
+                        X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y,
+                        Stroke = UiTheme.BrushHex("#B814100C"),
+                        StrokeThickness = 4.2
+                    };
+                    _edgeLayer.Children.Add(casing);
 
-                _edgeLayer.Children.Add(line);
+                    bool redRoad = a.IsLethal || b.IsLethal;
+                    Line roadCore = new Line
+                    {
+                        X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y,
+                        Stroke = redRoad ? UiTheme.BrushHex("#B88E4A42") : UiTheme.BrushHex("#C4B59E7A"),
+                        StrokeThickness = 2.0
+                    };
+                    _edgeLayer.Children.Add(roadCore);
+                }
             }
+        }
+
+        private void RedrawDynamicLayers()
+        {
+            DrawActiveRouteOverlay();
+            DrawResourceHighlightsAndNodes();
         }
 
         private void DrawActiveRouteOverlay()
@@ -478,18 +703,18 @@ namespace AOToolbox.Modules.RoutePlanner
                 bool isLethalSeg = b.IsLethal || a.IsLethal;
 
                 Brush glowBrush = isTunnel
-                    ? UiTheme.BrushHex("#55C084FC")
-                    : (isLethalSeg ? UiTheme.BrushHex("#55F87171") : UiTheme.BrushHex("#50F0B429"));
+                    ? UiTheme.BrushHex("#75C084FC")
+                    : (isLethalSeg ? UiTheme.BrushHex("#75EF4444") : UiTheme.BrushHex("#75F0B429"));
 
                 Brush coreBrush = isTunnel
-                    ? UiTheme.BrushHex("#C084FC")
-                    : (isLethalSeg ? UiTheme.BrushHex("#F87171") : UiTheme.GoldBrush);
+                    ? UiTheme.BrushHex("#D8B4FE")
+                    : (isLethalSeg ? UiTheme.BrushHex("#FCA5A5") : UiTheme.BrushHex("#FDE047"));
 
                 Line glowLine = new Line
                 {
                     X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y,
                     Stroke = glowBrush,
-                    StrokeThickness = 10,
+                    StrokeThickness = 12,
                     StrokeStartLineCap = PenLineCap.Round,
                     StrokeEndLineCap = PenLineCap.Round
                 };
@@ -499,7 +724,7 @@ namespace AOToolbox.Modules.RoutePlanner
                 {
                     X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y,
                     Stroke = coreBrush,
-                    StrokeThickness = 3.4,
+                    StrokeThickness = 3.8,
                     StrokeStartLineCap = PenLineCap.Round,
                     StrokeEndLineCap = PenLineCap.Round
                 };
@@ -509,12 +734,10 @@ namespace AOToolbox.Modules.RoutePlanner
                 }
                 _routeLayer.Children.Add(coreLine);
 
-                // Directional arrow chevron at midpoint
                 Polygon arrow = CreateDirectionArrow(a.X, a.Y, b.X, b.Y, coreBrush);
                 _routeLayer.Children.Add(arrow);
             }
 
-            // Step number pills along active route
             for (int i = 0; i < _currentRoute.Nodes.Count; i++)
             {
                 RoyalZoneNode n = _currentRoute.Nodes[i];
@@ -523,7 +746,7 @@ namespace AOToolbox.Modules.RoutePlanner
                 {
                     Background = isEndpoint ? UiTheme.GoldBrush : UiTheme.BrushHex("#0F172A"),
                     BorderBrush = UiTheme.GoldBrush,
-                    BorderThickness = new Thickness(1.2),
+                    BorderThickness = new Thickness(1.3),
                     CornerRadius = new CornerRadius(9),
                     Padding = new Thickness(5, 0, 5, 0),
                     MinWidth = 18,
@@ -539,8 +762,8 @@ namespace AOToolbox.Modules.RoutePlanner
                     VerticalAlignment = VerticalAlignment.Center
                 };
 
-                double offset = n.IsMajorDestination ? 15 : 10;
-                Canvas.SetLeft(stepBadge, n.X + offset - 4);
+                double offset = n.IsMajorDestination ? 17 : 11;
+                Canvas.SetLeft(stepBadge, n.X + offset - 3);
                 Canvas.SetTop(stepBadge, n.Y - offset - 9);
                 _badgeLayer.Children.Add(stepBadge);
             }
@@ -556,14 +779,14 @@ namespace AOToolbox.Modules.RoutePlanner
             {
                 Points = new PointCollection
                 {
-                    new Point(6, 0),
-                    new Point(-5, -4.5),
+                    new Point(6.5, 0),
+                    new Point(-5.5, -5.0),
                     new Point(-2.5, 0),
-                    new Point(-5, 4.5)
+                    new Point(-5.5, 5.0)
                 },
                 Fill = fill,
-                Stroke = UiTheme.BgDarkBrush,
-                StrokeThickness = 0.8
+                Stroke = Brushes.Black,
+                StrokeThickness = 1.0
             };
 
             TransformGroup tg = new TransformGroup();
@@ -573,176 +796,391 @@ namespace AOToolbox.Modules.RoutePlanner
             return poly;
         }
 
-        private void DrawNodes()
+        private void DrawResourceHighlightsAndNodes()
         {
+            _highlightLayer.Children.Clear();
             _nodeLayer.Children.Clear();
 
-            HashSet<string> activeIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> activeRouteIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string originId = null;
             string destId = null;
             if (_currentRoute != null && _currentRoute.Nodes.Count > 0)
             {
                 for (int i = 0; i < _currentRoute.Nodes.Count; i++)
-                    activeIds.Add(_currentRoute.Nodes[i].Id);
+                    activeRouteIds.Add(_currentRoute.Nodes[i].Id);
                 originId = _currentRoute.Nodes[0].Id;
                 destId = _currentRoute.Nodes[_currentRoute.Nodes.Count - 1].Id;
+            }
+
+            bool hasResFilter = !string.IsNullOrEmpty(_activeResourceFilter);
+            Brush resAccentBrush = GetResourceHighlightBrush(_activeResourceFilter);
+            Brush resHaloFill = GetResourceHaloFill(_activeResourceFilter);
+            int matchedCount = 0;
+
+            AsyncItemIcon activeResIcon = null;
+            if (hasResFilter && _services != null && _services.Icons != null)
+            {
+                string iconId = RoyalZoneNode.ResourceItemIconId(_activeResourceFilter);
+                string url = "https://render.albiononline.com/v1/item/" + iconId + ".png?size=48";
+                activeResIcon = _services.Icons.GetIcon(iconId, 1, url);
             }
 
             IList<RoyalZoneNode> nodes = _graph.AllNodes;
             for (int i = 0; i < nodes.Count; i++)
             {
                 RoyalZoneNode node = nodes[i];
-                bool onRoute = activeIds.Contains(node.Id);
+                bool onRoute = activeRouteIds.Contains(node.Id);
                 bool isOrigin = string.Equals(node.Id, originId, StringComparison.OrdinalIgnoreCase);
                 bool isDest = string.Equals(node.Id, destId, StringComparison.OrdinalIgnoreCase);
 
-                double size = node.IsMajorDestination ? 24.0 : (onRoute ? 16.0 : 12.5);
-                Brush fillBrush = GetZoneFillBrush(node);
-                Brush strokeBrush = (isOrigin || isDest)
-                    ? Brushes.White
-                    : (onRoute ? UiTheme.GoldBrush : UiTheme.BrushHex("#0B0F15"));
+                int resRank = hasResFilter
+                    ? node.GetResourceAbundanceRank(_activeResourceFilter, _activeResourceMinTier, _primaryAbundantOnly)
+                    : 0;
 
-                Grid hitTarget = new Grid
+                if (resRank > 0)
                 {
-                    Width = size + 10,
-                    Height = size + 10,
-                    Background = Brushes.Transparent,
-                    Cursor = Cursors.Hand
-                };
-
-                if (node.HasUnderwayEntrance)
-                {
-                    Ellipse tunnelHalo = new Ellipse
+                    matchedCount++;
+                    double haloDiam = resRank == 3 ? 42.0 : (resRank == 2 ? 33.0 : 26.0);
+                    Rectangle diamondHalo = new Rectangle
                     {
-                        Width = size + 7,
-                        Height = size + 7,
-                        Stroke = UiTheme.BrushHex("#C084FC"),
-                        StrokeThickness = 1.4,
-                        StrokeDashArray = new DoubleCollection(new double[] { 2, 1.5 }),
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center
+                        Width = haloDiam,
+                        Height = haloDiam,
+                        Fill = resHaloFill,
+                        Stroke = resAccentBrush,
+                        StrokeThickness = resRank == 3 ? 2.6 : 1.7,
+                        RadiusX = 4,
+                        RadiusY = 4,
+                        RenderTransformOrigin = new Point(0.5, 0.5),
+                        RenderTransform = new RotateTransform(45)
                     };
-                    hitTarget.Children.Add(tunnelHalo);
+                    Canvas.SetLeft(diamondHalo, node.X - haloDiam / 2.0);
+                    Canvas.SetTop(diamondHalo, node.Y - haloDiam / 2.0);
+                    _highlightLayer.Children.Add(diamondHalo);
                 }
 
-                Ellipse circle = new Ellipse
+                double nodeOpacity = 1.0;
+                if (hasResFilter && resRank == 0 && !onRoute && !node.IsMajorDestination)
                 {
-                    Width = size,
-                    Height = size,
-                    Fill = fillBrush,
-                    Stroke = strokeBrush,
-                    StrokeThickness = node.IsMajorDestination ? 2.4 : (onRoute ? 2.2 : 1.4),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                hitTarget.Children.Add(circle);
-
-                if (node.IsMajorDestination)
-                {
-                    Ellipse innerDot = new Ellipse
-                    {
-                        Width = 7,
-                        Height = 7,
-                        Fill = string.Equals(node.Id, "Caerleon", StringComparison.OrdinalIgnoreCase)
-                            ? UiTheme.RedBrush
-                            : UiTheme.BgDarkBrush,
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center
-                    };
-                    hitTarget.Children.Add(innerDot);
+                    nodeOpacity = 0.24;
                 }
+
+                Shape hoverStrokeTarget;
+                Brush baseStroke;
+                FrameworkElement marker = BuildZoneVisualMarker(node, onRoute, isOrigin || isDest, resRank > 0, out hoverStrokeTarget, out baseStroke);
+                marker.Opacity = nodeOpacity;
 
                 RoyalZoneNode captured = node;
-                hitTarget.MouseEnter += (s, e) =>
+                marker.MouseEnter += (s, e) =>
                 {
-                    circle.Stroke = Brushes.White;
+                    marker.Opacity = 1.0;
+                    if (hoverStrokeTarget != null) hoverStrokeTarget.Stroke = Brushes.White;
                     ShowNodeInInspector(captured);
                 };
-                hitTarget.MouseLeave += (s, e) =>
+                marker.MouseLeave += (s, e) =>
                 {
-                    circle.Stroke = strokeBrush;
+                    marker.Opacity = nodeOpacity;
+                    if (hoverStrokeTarget != null) hoverStrokeTarget.Stroke = baseStroke;
                 };
-                hitTarget.MouseLeftButtonDown += (s, e) =>
+                marker.MouseLeftButtonDown += (s, e) =>
                 {
                     e.Handled = true;
                     bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
                     Action<RoyalZoneNode, bool> cb = NodeLeftClicked;
                     if (cb != null) cb(captured, ctrl);
                 };
-                hitTarget.MouseRightButtonDown += (s, e) =>
+                marker.MouseRightButtonDown += (s, e) =>
                 {
                     e.Handled = true;
                     Action<RoyalZoneNode> cb = NodeRightClicked;
                     if (cb != null) cb(captured);
                 };
 
-                Canvas.SetLeft(hitTarget, node.X - (size + 10) / 2.0);
-                Canvas.SetTop(hitTarget, node.Y - (size + 10) / 2.0);
-                _nodeLayer.Children.Add(hitTarget);
+                double hitW = marker.Width;
+                double hitH = marker.Height;
+                Canvas.SetLeft(marker, node.X - hitW / 2.0);
+                Canvas.SetTop(marker, node.Y - hitH / 2.0);
+                _nodeLayer.Children.Add(marker);
 
+                // Resource Badge above highlighted zone
+                if (resRank > 0)
+                {
+                    Border resTag = new Border
+                    {
+                        Background = UiTheme.BrushHex("#EA0C121D"),
+                        BorderBrush = resAccentBrush,
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(4),
+                        Padding = new Thickness(4, 1, 5, 1),
+                        IsHitTestVisible = false
+                    };
+                    StackPanel tagRow = new StackPanel { Orientation = Orientation.Horizontal };
+                    if (activeResIcon != null)
+                    {
+                        Image rImg = new Image { Width = 13, Height = 13, Margin = new Thickness(0, 0, 3, 0) };
+                        rImg.SetBinding(Image.SourceProperty, new Binding("Source") { Source = activeResIcon });
+                        tagRow.Children.Add(rImg);
+                    }
+                    string stars = resRank == 3 ? "★★★" : (resRank == 2 ? "★★" : "★");
+                    tagRow.Children.Add(new TextBlock
+                    {
+                        Text = string.Format("T{0}–{1} {2}", node.ResourceMinTier, node.ResourceMaxTier, stars),
+                        FontSize = 9,
+                        FontWeight = FontWeights.Bold,
+                        Foreground = resAccentBrush,
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                    resTag.Child = tagRow;
+
+                    Canvas.SetLeft(resTag, node.X - 30);
+                    Canvas.SetTop(resTag, node.Y - 26);
+                    _nodeLayer.Children.Add(resTag);
+                }
+
+                // Zone Name Label
                 bool showLabel = _labelMode == 1 ||
                                  node.IsMajorDestination ||
                                  onRoute ||
-                                 (_labelMode == 0 && (node.IsStarterCross || node.HasUnderwayEntrance || _scaleTransform.ScaleX >= 0.72));
+                                 resRank >= 2 ||
+                                 (_labelMode == 0 && (resRank > 0 || node.IsStarterCross || node.HasUnderwayEntrance || _scaleTransform.ScaleX >= 0.68));
 
                 if (showLabel)
                 {
                     Border lblBg = new Border
                     {
                         Background = node.IsMajorDestination
-                            ? UiTheme.BrushHex("#E50B1019")
-                            : (onRoute ? UiTheme.BrushHex("#DC131B29") : UiTheme.BrushHex("#980B0F16")),
+                            ? UiTheme.BrushHex("#EE14100C")
+                            : (onRoute || resRank > 0 ? UiTheme.BrushHex("#E00E1522") : UiTheme.BrushHex("#B00B0F16")),
                         BorderBrush = node.IsMajorDestination
-                            ? UiTheme.GoldDarkBrush
-                            : (onRoute ? UiTheme.GoldDarkBrush : Brushes.Transparent),
-                        BorderThickness = new Thickness(node.IsMajorDestination || onRoute ? 1 : 0),
+                            ? UiTheme.GoldBrush
+                            : (onRoute ? UiTheme.GoldDarkBrush : (resRank > 0 ? resAccentBrush : Brushes.Transparent)),
+                        BorderThickness = new Thickness(node.IsMajorDestination ? 1.3 : (onRoute || resRank > 0 ? 1.0 : 0)),
                         CornerRadius = new CornerRadius(4),
-                        Padding = new Thickness(node.IsMajorDestination ? 6 : 4, 1, node.IsMajorDestination ? 6 : 4, 1),
+                        Padding = new Thickness(node.IsMajorDestination ? 7 : 4, 1, node.IsMajorDestination ? 7 : 4, 1),
+                        Opacity = nodeOpacity,
                         IsHitTestVisible = false
                     };
 
                     TextBlock lbl = new TextBlock
                     {
                         Text = node.Name,
-                        FontSize = node.IsMajorDestination ? 11.5 : (onRoute ? 10.5 : 9.5),
-                        FontWeight = (node.IsMajorDestination || onRoute) ? FontWeights.Bold : FontWeights.Medium,
+                        FontSize = node.IsMajorDestination ? 12 : (onRoute || resRank > 0 ? 10 : 9),
+                        FontWeight = (node.IsMajorDestination || onRoute || resRank > 0) ? FontWeights.Bold : FontWeights.SemiBold,
                         Foreground = node.IsMajorDestination
-                            ? (string.Equals(node.Id, "Caerleon", StringComparison.OrdinalIgnoreCase) ? UiTheme.GoldBrush : Brushes.White)
-                            : (onRoute ? UiTheme.GoldBrush : UiTheme.BrushHex("#CBD5E1"))
+                            ? UiTheme.GoldBrush
+                            : (onRoute ? UiTheme.BrushHex("#FDE047") : (resRank > 0 ? Brushes.White : UiTheme.BrushHex("#E2E8F0")))
                     };
                     lblBg.Child = lbl;
 
-                    double approxWidth = node.Name.Length * (node.IsMajorDestination ? 6.6 : 5.4) + 10.0;
+                    double approxWidth = node.Name.Length * (node.IsMajorDestination ? 6.9 : 5.3) + 10.0;
+                    double yOffset = node.IsMajorDestination ? 17.0 : 11.5;
                     Canvas.SetLeft(lblBg, node.X - approxWidth / 2.0);
-                    Canvas.SetTop(lblBg, node.Y + size * 0.52 + 2.0);
+                    Canvas.SetTop(lblBg, node.Y + yOffset);
                     _nodeLayer.Children.Add(lblBg);
                 }
             }
+
+            if (_lblResourceMatchCount != null)
+            {
+                _lblResourceMatchCount.Text = hasResFilter
+                    ? string.Format("• {0} mapas encontrados", matchedCount)
+                    : "";
+            }
         }
 
-        private static Brush GetZoneFillBrush(RoyalZoneNode node)
+        private static FrameworkElement BuildZoneVisualMarker(
+            RoyalZoneNode node,
+            bool onRoute,
+            bool isEndpoint,
+            bool resHighlighted,
+            out Shape strokeShape,
+            out Brush defaultStroke)
         {
-            if (string.Equals(node.Id, "Caerleon", StringComparison.OrdinalIgnoreCase))
-                return UiTheme.GoldBrush;
-
-            switch (node.Security)
+            if (node.IsMajorDestination)
             {
-                case ZoneSecurity.City: return UiTheme.GoldBrush;
-                case ZoneSecurity.Blue: return UiTheme.BrushHex("#3B82F6");
-                case ZoneSecurity.Yellow: return UiTheme.BrushHex("#F59E0B");
-                case ZoneSecurity.Red: return UiTheme.BrushHex("#EF4444");
-                case ZoneSecurity.Underway: return UiTheme.BrushHex("#A855F7");
-                case ZoneSecurity.Mists: return UiTheme.BrushHex("#8B5CF6");
-                default: return UiTheme.TextMutedBrush;
+                Grid g = new Grid
+                {
+                    Width = 36,
+                    Height = 36,
+                    Background = Brushes.Transparent,
+                    Cursor = Cursors.Hand
+                };
+
+                Brush crestFill = GetCityFactionBrush(node.Name);
+                defaultStroke = isEndpoint ? Brushes.White : UiTheme.GoldBrush;
+
+                Ellipse outerShield = new Ellipse
+                {
+                    Width = 28,
+                    Height = 28,
+                    Fill = UiTheme.BrushHex("#171310"),
+                    Stroke = defaultStroke,
+                    StrokeThickness = 2.4,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                g.Children.Add(outerShield);
+
+                Rectangle innerDiamond = new Rectangle
+                {
+                    Width = 15,
+                    Height = 15,
+                    Fill = crestFill,
+                    Stroke = UiTheme.GoldBrush,
+                    StrokeThickness = 1.2,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    RenderTransformOrigin = new Point(0.5, 0.5),
+                    RenderTransform = new RotateTransform(45)
+                };
+                g.Children.Add(innerDiamond);
+
+                strokeShape = outerShield;
+                return g;
+            }
+
+            // Open-world zone: Albion 45-degree tilted Diamond Plate with Roman Tier numeral
+            double boxSize = onRoute || resHighlighted ? 28.0 : 24.0;
+            double diamondSize = onRoute || resHighlighted ? 16.5 : 13.5;
+
+            Grid wrap = new Grid
+            {
+                Width = boxSize,
+                Height = boxSize,
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand
+            };
+
+            if (node.HasUnderwayEntrance)
+            {
+                Ellipse uwRing = new Ellipse
+                {
+                    Width = diamondSize + 9,
+                    Height = diamondSize + 9,
+                    Stroke = UiTheme.BrushHex("#D8B4FE"),
+                    StrokeThickness = 1.5,
+                    StrokeDashArray = new DoubleCollection(new double[] { 2, 1.5 }),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                wrap.Children.Add(uwRing);
+            }
+
+            defaultStroke = isEndpoint
+                ? Brushes.White
+                : (onRoute ? UiTheme.BrushHex("#FDE047") : UiTheme.BrushHex("#14100C"));
+
+            Rectangle diamond = new Rectangle
+            {
+                Width = diamondSize,
+                Height = diamondSize,
+                Fill = GetZoneSecurityBrush(node.Security),
+                Stroke = defaultStroke,
+                StrokeThickness = onRoute ? 2.0 : 1.4,
+                RadiusX = 2,
+                RadiusY = 2,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new RotateTransform(45)
+            };
+            wrap.Children.Add(diamond);
+
+            string roman = GetRomanTier(node.TierLabel);
+            if (!string.IsNullOrEmpty(roman))
+            {
+                wrap.Children.Add(new TextBlock
+                {
+                    Text = roman,
+                    FontSize = 7.5,
+                    FontWeight = FontWeights.ExtraBold,
+                    Foreground = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsHitTestVisible = false
+                });
+            }
+
+            strokeShape = diamond;
+            return wrap;
+        }
+
+        private static string GetRomanTier(string tierLabel)
+        {
+            switch (tierLabel)
+            {
+                case "T3": return "III";
+                case "T4": return "IV";
+                case "T5": return "V";
+                case "T6": return "VI";
+                case "T7": return "VII";
+                case "Cross": return "⚓";
+                default: return "";
+            }
+        }
+
+        private static Brush GetCityFactionBrush(string cityName)
+        {
+            if (string.IsNullOrEmpty(cityName)) return UiTheme.GoldBrush;
+            switch (cityName.ToLowerInvariant())
+            {
+                case "thetford": return UiTheme.BrushHex("#9333EA");      // Swamp Purple
+                case "fort sterling": return UiTheme.BrushHex("#F8FAFC"); // Mountain White
+                case "lymhurst": return UiTheme.BrushHex("#16A34A");      // Forest Green
+                case "bridgewatch": return UiTheme.BrushHex("#EA580C");   // Steppe Orange
+                case "martlock": return UiTheme.BrushHex("#2563EB");      // Highland Blue
+                case "caerleon": return UiTheme.BrushHex("#DC2626");      // Outlaw Crimson
+                default: return UiTheme.BrushHex("#8B5CF6");              // Brecilien Violet
+            }
+        }
+
+        private static Brush GetZoneSecurityBrush(ZoneSecurity sec)
+        {
+            switch (sec)
+            {
+                case ZoneSecurity.Blue: return UiTheme.BrushHex("#2563EB");
+                case ZoneSecurity.Yellow: return UiTheme.BrushHex("#D97706");
+                case ZoneSecurity.Red: return UiTheme.BrushHex("#DC2626");
+                case ZoneSecurity.Underway: return UiTheme.BrushHex("#9333EA");
+                case ZoneSecurity.Mists: return UiTheme.BrushHex("#7C3AED");
+                default: return UiTheme.GoldBrush;
+            }
+        }
+
+        private static Brush GetResourceHighlightBrush(string resCode)
+        {
+            if (string.IsNullOrEmpty(resCode)) return UiTheme.GoldBrush;
+            switch (resCode.ToUpperInvariant())
+            {
+                case "WOOD": return UiTheme.BrushHex("#4ADE80");
+                case "ORE": return UiTheme.BrushHex("#38BDF8");
+                case "FIBER": return UiTheme.BrushHex("#FACC15");
+                case "HIDE": return UiTheme.BrushHex("#FB923C");
+                case "ROCK": return UiTheme.BrushHex("#E2E8F0");
+                default: return UiTheme.GoldBrush;
+            }
+        }
+
+        private static Brush GetResourceHaloFill(string resCode)
+        {
+            if (string.IsNullOrEmpty(resCode)) return Brushes.Transparent;
+            switch (resCode.ToUpperInvariant())
+            {
+                case "WOOD": return UiTheme.BrushHex("#4222C55E");
+                case "ORE": return UiTheme.BrushHex("#450EA5E9");
+                case "FIBER": return UiTheme.BrushHex("#42EAB308");
+                case "HIDE": return UiTheme.BrushHex("#45F97316");
+                case "ROCK": return UiTheme.BrushHex("#40CBD5E1");
+                default: return UiTheme.BrushHex("#40F0B429");
             }
         }
 
         private void ShowNodeInInspector(RoyalZoneNode node)
         {
             _inspTitle.Text = string.Format("{0}  [{1} • {2}]", node.Name, node.TierLabel, node.Biome);
-            string uwTag = node.HasUnderwayEntrance ? "  •  🚇 Entrada do Subterrâneo (Underway)" : "";
+            string uwTag = node.HasUnderwayEntrance ? "  •  🚇 Entrada p/ The Underway" : "";
             _inspBadges.Text = node.SecurityLabel + uwTag;
-            _inspBadges.Foreground = node.IsLethal ? UiTheme.RedBrush : (node.Security == ZoneSecurity.Yellow ? UiTheme.WarnBrush : UiTheme.GreenBrush);
+            _inspBadges.Foreground = node.IsLethal ? UiTheme.RedBrush : (node.Security == ZoneSecurity.Yellow ? UiTheme.WarnBrush : UiTheme.BlueBrush);
+            _inspResources.Text = node.GetResourcesSummaryPt();
             _inspNote.Text = !string.IsNullOrEmpty(node.Note)
                 ? node.Note
                 : "Clique Esq. define Origem • Ctrl+Clique adiciona Parada • Clique Dir. define Destino.";
@@ -750,7 +1188,7 @@ namespace AOToolbox.Modules.RoutePlanner
 
         private void OnViewportMouseWheel(object sender, MouseWheelEventArgs e)
         {
-            double factor = e.Delta > 0 ? 1.15 : (1.0 / 1.15);
+            double factor = e.Delta > 0 ? 1.16 : (1.0 / 1.16);
             Point mousePos = e.GetPosition(_viewportGrid);
             ZoomAtPoint(factor, mousePos);
             e.Handled = true;
@@ -765,7 +1203,7 @@ namespace AOToolbox.Modules.RoutePlanner
         private void ZoomAtPoint(double factor, Point viewportPoint)
         {
             double oldScale = _scaleTransform.ScaleX;
-            double newScale = Math.Max(0.32, Math.Min(2.60, oldScale * factor));
+            double newScale = Math.Max(0.32, Math.Min(2.70, oldScale * factor));
             double ratio = newScale / oldScale;
 
             _translateTransform.X = viewportPoint.X - (viewportPoint.X - _translateTransform.X) * ratio;
@@ -774,9 +1212,9 @@ namespace AOToolbox.Modules.RoutePlanner
             _scaleTransform.ScaleY = newScale;
             UpdateZoomLabel();
 
-            if (_labelMode == 0 && ((oldScale < 0.72 && newScale >= 0.72) || (oldScale >= 0.72 && newScale < 0.72)))
+            if (_labelMode == 0 && ((oldScale < 0.68 && newScale >= 0.68) || (oldScale >= 0.68 && newScale < 0.68)))
             {
-                DrawNodes();
+                RedrawDynamicLayers();
             }
         }
 

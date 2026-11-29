@@ -99,9 +99,20 @@ namespace AOToolbox
                         throw new InvalidOperationException("Invalid direct edge Fort Sterling -> Cairn Fidair detected!");
                     }
 
+                    int oreT5Primary = 0;
+                    for (int z = 0; z < gTest.AllNodes.Count; z++)
+                    {
+                        if (gTest.AllNodes[z].GetResourceAbundanceRank("ORE", 5, true) == 3)
+                            oreT5Primary++;
+                    }
+                    if (oreT5Primary <= 0)
+                    {
+                        throw new InvalidOperationException("Resource highlight filter validation failed.");
+                    }
+
                     File.WriteAllText(Path.Combine(baseDir, "cache", "smoke_ok.txt"),
-                        string.Format("OK | Version={0} | Modules={1} | OfficialZones={2} | FsStep2={3} | SafeFsLymJumps={4} | Catalog={5}",
-                            AppVersion.Version, modules.Count, gTest.AllNodes.Count, rFsCaer.Nodes[1].Name, rSafeRing.TotalJumps, catalog.Count));
+                        string.Format("OK | Version={0} | Modules={1} | OfficialZones={2} | OreT5PrimaryZones={3} | FsStep2={4} | SafeFsLymJumps={5}",
+                            AppVersion.Version, modules.Count, gTest.AllNodes.Count, oreT5Primary, rFsCaer.Nodes[1].Name, rSafeRing.TotalJumps));
                     return 0;
                 }
                 catch (Exception ex)

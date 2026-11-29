@@ -20,17 +20,28 @@ namespace AOToolbox.Modules.RoutePlanner
         public string Name { get; set; }
         public string TierLabel { get; set; }
         public ZoneSecurity Security { get; set; }
+        public string BiomeCode { get; set; } // SW, MN, FR, ST, HL, UW, MS
         public string Biome { get; set; }
         public double X { get; set; }
         public double Y { get; set; }
         public bool HasUnderwayEntrance { get; set; }
-        public int GankRisk { get; set; } // 0 = Safe, 1 = Non-lethal/Faction, 2 = Lethal Red, 3 = Direct Caerleon Gate
+        public int GankRisk { get; set; }
+        public string PrimaryResource { get; set; }   // WOOD, ORE, FIBER, HIDE, ROCK
+        public string SecondaryResource { get; set; }
+        public string TertiaryResource { get; set; }
+        public int ResourceMinTier { get; set; }
+        public int ResourceMaxTier { get; set; }
         public string Note { get; set; }
         public bool IsMajorDestination { get; set; }
 
         public bool IsStarterCross
         {
             get { return string.Equals(TierLabel, "Cross", StringComparison.OrdinalIgnoreCase); }
+        }
+
+        public bool IsLethal
+        {
+            get { return Security == ZoneSecurity.Red || Security == ZoneSecurity.Underway; }
         }
 
         public string SecurityLabel
@@ -46,16 +57,75 @@ namespace AOToolbox.Modules.RoutePlanner
                     case ZoneSecurity.Underway:
                         return string.Equals(Id, "CenterCity-DNG-01", StringComparison.OrdinalIgnoreCase)
                             ? "The Underway (Túnel c/ Guardas)"
-                            : "Passagem Vermelha (Full-Loot)";
+                            : "Passagem Subterrânea Vermelha";
                     case ZoneSecurity.Mists: return "Cidade das Brumas (Portais)";
                     default: return "Zona";
                 }
             }
         }
 
-        public bool IsLethal
+        /// <summary>
+        /// Returns 3 for Primary (Abundant), 2 for Secondary, 1 for Tertiary, or 0 if not present / below minTier.
+        /// </summary>
+        public int GetResourceAbundanceRank(string resourceCode, int requiredMinTier, bool primaryOnly)
         {
-            get { return Security == ZoneSecurity.Red || Security == ZoneSecurity.Underway; }
+            if (string.IsNullOrEmpty(resourceCode) || ResourceMaxTier <= 0) return 0;
+            if (requiredMinTier > 0)
+            {
+                if (requiredMinTier == 7 && ResourceMaxTier < 7) return 0;
+                if (ResourceMaxTier < requiredMinTier) return 0;
+            }
+
+            if (string.Equals(PrimaryResource, resourceCode, StringComparison.OrdinalIgnoreCase))
+                return 3;
+            if (primaryOnly)
+                return 0;
+            if (string.Equals(SecondaryResource, resourceCode, StringComparison.OrdinalIgnoreCase))
+                return 2;
+            if (string.Equals(TertiaryResource, resourceCode, StringComparison.OrdinalIgnoreCase))
+                return 1;
+            return 0;
+        }
+
+        public string GetResourcesSummaryPt()
+        {
+            if (ResourceMaxTier <= 0 || string.IsNullOrEmpty(PrimaryResource))
+                return "Sem coleta de recursos abertos (Cidade / Passagem)";
+
+            return string.Format("Recursos T{0}–T{1}:  ★★★ {2}   •   ★★ {3}   •   ★ {4}",
+                ResourceMinTier,
+                ResourceMaxTier,
+                ResourceNamePt(PrimaryResource),
+                ResourceNamePt(SecondaryResource),
+                ResourceNamePt(TertiaryResource));
+        }
+
+        public static string ResourceNamePt(string code)
+        {
+            if (string.IsNullOrEmpty(code)) return "—";
+            switch (code.ToUpperInvariant())
+            {
+                case "WOOD": return "Madeira";
+                case "ORE": return "Minério";
+                case "FIBER": return "Fibra";
+                case "HIDE": return "Pelego";
+                case "ROCK": return "Pedra";
+                default: return code;
+            }
+        }
+
+        public static string ResourceItemIconId(string code)
+        {
+            if (string.IsNullOrEmpty(code)) return "";
+            switch (code.ToUpperInvariant())
+            {
+                case "WOOD": return "T6_WOOD";
+                case "ORE": return "T6_ORE";
+                case "FIBER": return "T6_FIBER";
+                case "HIDE": return "T6_HIDE";
+                case "ROCK": return "T6_ROCK";
+                default: return "T6_ORE";
+            }
         }
     }
 
@@ -84,7 +154,7 @@ namespace AOToolbox.Modules.RoutePlanner
         public string AlternativeMount { get; set; }
         public string EscapeGearTip { get; set; }
         public string RiskBadgeText { get; set; }
-        public string RiskLevelKey { get; set; } // "safe", "moderate", "high", "extreme"
+        public string RiskLevelKey { get; set; }
     }
 
     public class ComputedRouteResult
@@ -163,12 +233,18 @@ namespace AOToolbox.Modules.RoutePlanner
             string name,
             string tier,
             ZoneSecurity sec,
-            string biome,
+            string biomeCode,
+            string biomePt,
             double x,
             double y,
             int gankRisk,
             bool underwayEntrance,
             bool majorDest,
+            string primaryRes,
+            string secondaryRes,
+            string tertiaryRes,
+            int resMinTier,
+            int resMaxTier,
             string note)
         {
             RoyalZoneNode node = new RoyalZoneNode
@@ -177,12 +253,18 @@ namespace AOToolbox.Modules.RoutePlanner
                 Name = name,
                 TierLabel = tier,
                 Security = sec,
-                Biome = biome,
+                BiomeCode = biomeCode ?? "HL",
+                Biome = biomePt ?? "Continente Real",
                 X = x,
                 Y = y,
                 GankRisk = gankRisk,
                 HasUnderwayEntrance = underwayEntrance,
                 IsMajorDestination = majorDest,
+                PrimaryResource = primaryRes ?? "",
+                SecondaryResource = secondaryRes ?? "",
+                TertiaryResource = tertiaryRes ?? "",
+                ResourceMinTier = resMinTier,
+                ResourceMaxTier = resMaxTier,
                 Note = note ?? ""
             };
             _nodesById[id] = node;
@@ -328,15 +410,14 @@ namespace AOToolbox.Modules.RoutePlanner
                 }
             }
 
-            // Same-city flip (0 jumps)
             if (validStops.Count == 0 && string.Equals(origin.Id, dest.Id, StringComparison.OrdinalIgnoreCase))
             {
                 ComputedRouteResult localRes = new ComputedRouteResult
                 {
                     Found = true,
                     StrategyUsed = strat,
-                    RouteTitle = origin.Name + " (Flip Local na Mesma Cidade)",
-                    OptimizationNote = "Compra e venda realizadas dentro da própria cidade — zero deslocamento e risco zero de transporte!"
+                    RouteTitle = origin.Name,
+                    OptimizationNote = "Origem e Destino na mesma cidade."
                 };
                 localRes.Nodes.Add(origin);
                 localRes.OrderedCityStops.Add(origin.Name);
@@ -345,7 +426,7 @@ namespace AOToolbox.Modules.RoutePlanner
                     StepNumber = 1,
                     Zone = origin,
                     IsStopoverCity = true,
-                    ActionHint = "Operação local no mercado (ou transferência direta Mercado de Caerleon ↔ Mercado Negro)."
+                    ActionHint = "Você já está na cidade selecionada."
                 });
                 localRes.MountRecommendation = BuildMountAdvice(localRes, cargoValueSilver);
                 return localRes;
@@ -410,7 +491,7 @@ namespace AOToolbox.Modules.RoutePlanner
             if (usedFallback)
             {
                 result.UsedSafeFallbackWarning = true;
-                result.WarningMessage = "Atenção: Caerleon é cercada apenas por Zonas Vermelhas Full-Loot nos dados oficiais do Albion Online. Exibindo a rota real de menor exposição via The Underway.";
+                result.WarningMessage = "Atenção: Caerleon é cercada apenas por Zonas Vermelhas Full-Loot. Exibindo a rota oficial de menor exposição via The Underway.";
             }
 
             HashSet<string> stopIds = new HashSet<string>(sequence.Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
@@ -457,7 +538,7 @@ namespace AOToolbox.Modules.RoutePlanner
             result.RouteTitle = string.Join(" → ", result.OrderedCityStops.ToArray());
             if (validStops.Count > 0)
             {
-                result.OptimizationNote = "Rota Multi-Cidades (dados reais world.xml): coleta pelo anel Azul/Amarelo seguro primeiro e realiza apenas a travessia final necessária.";
+                result.OptimizationNote = "Rota Multi-Cidades otimizada: coleta pelo anel Azul/Amarelo seguro primeiro e realiza apenas 1 travessia vermelha final.";
             }
             else if (result.UnderwayCount > 0)
             {
@@ -684,12 +765,12 @@ namespace AOToolbox.Modules.RoutePlanner
                     if (target.Security == ZoneSecurity.Yellow) uwCost += 6.0;
                     if (isCaerleonUnderway)
                     {
-                        uwCost += 75.0; // Much lower than crossing an open Caerleon gate (GankRisk 3)
+                        uwCost += 75.0;
                     }
                     else if (target.Security == ZoneSecurity.Red || target.Security == ZoneSecurity.Underway)
                     {
-                        uwCost += 260.0; // Minimize number of open-world Red Zones!
-                        if (target.GankRisk >= 3) uwCost += 260.0; // Strongly bypass Wyre Forest, Creag Morr, Birken Fell, Roastcorpse Steppe
+                        uwCost += 260.0;
+                        if (target.GankRisk >= 3) uwCost += 260.0;
                     }
                     return uwCost;
             }
@@ -711,7 +792,7 @@ namespace AOToolbox.Modules.RoutePlanner
 
             if (stopIds.Contains(curr.Id))
             {
-                return "PARADA INTERMEDIÁRIA: Compre/recolha os itens deste mercado antes de prosseguir.";
+                return "PARADA INTERMEDIÁRIA: Recolha os itens desta cidade antes de prosseguir.";
             }
 
             bool nextIsCaerUnderway = idx + 1 < nodes.Count &&
@@ -744,7 +825,7 @@ namespace AOToolbox.Modules.RoutePlanner
 
             if (curr.Security == ZoneSecurity.Yellow)
             {
-                return "Zona Amarela T5/T6 (PvP não-letal, sem perda de itens).";
+                return "Zona Amarela T5 (PvP não-letal, sem perda de itens).";
             }
 
             return "Zona Azul 100% segura.";
@@ -754,16 +835,6 @@ namespace AOToolbox.Modules.RoutePlanner
         {
             MountAdvice adv = new MountAdvice();
 
-            if (route.TotalJumps == 0)
-            {
-                adv.RiskLevelKey = "safe";
-                adv.RiskBadgeText = "FLIP LOCAL • SEM TRANSPORTE";
-                adv.RecommendedMount = "Qualquer Montaria de Carga / Boi (Mesma Cidade)";
-                adv.AlternativeMount = "Sem necessidade de viagem entre mapas";
-                adv.EscapeGearTip = "Apenas mova os itens entre o Baú/Aba de Pedidos do próprio mercado local.";
-                return adv;
-            }
-
             if (route.RedZonesCount == 0)
             {
                 adv.RiskLevelKey = "safe";
@@ -772,7 +843,7 @@ namespace AOToolbox.Modules.RoutePlanner
                     ? "Boi T8 / Urso Invernal / Mamute"
                     : "Boi de Transporte T5–T7 ou Cervo";
                 adv.AlternativeMount = "Javali Selvagem T5 (mais veloz p/ cargas médias)";
-                adv.EscapeGearTip = "Viaje SEM bandeira de facção (Unflagged). Ou compare a taxa do NPC Planejador de Viagem caso a carga seja leve!";
+                adv.EscapeGearTip = "Viaje SEM bandeira de facção (Unflagged). Em zonas amarelas você nunca perde itens.";
                 return adv;
             }
 

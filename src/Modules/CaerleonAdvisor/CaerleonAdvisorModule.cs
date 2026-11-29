@@ -11,7 +11,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
         public string Id { get { return "caerleon-advisor"; } }
         public string Title { get { return "Planejador de Marketflip"; } }
         public string IconGlyph { get { return "⚖"; } }
-        public string Subtitle { get { return "Arbitragem e Flip de Mercado entre Cidades Reais, Mercado Negro, Caerleon e Brecilien (Americas)"; } }
+        public string Subtitle { get { return "Flip de Cidades Reais para Mercado Negro (NPC) e Caerleon com Alocação de Orçamento (Americas)"; } }
         public string Version { get { return AppVersion.Version; } }
 
         public FrameworkElement CreateView(AppServices services)

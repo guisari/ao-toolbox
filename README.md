@@ -1,6 +1,6 @@
 # ⚔️ AO Toolbox
 
-![Version](https://img.shields.io/badge/version-1.3.0-f0b429)
+![Version](https://img.shields.io/badge/version-1.4.0-f0b429)
 ![License](https://img.shields.io/badge/license-MIT-34d399)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-60a5fa)
 ![Server](https://img.shields.io/badge/Albion%20Server-Americas%20(West)-ef4444)
@@ -11,15 +11,16 @@ Projetado com uma **arquitetura modular em abas**, cada funcionalidade vive em s
 
 ---
 
-## 🧩 Módulos Inclusos (`v1.3.0`)
+## 🧩 Módulos Inclusos (`v1.4.0`)
 
-### 1. ⚖ Planejador de Marketflip (Multi-Cidades, Mercado Negro, Caerleon & Flip Local)
-- Arbitragem completa de orçamento permitindo definir **qualquer Cidade de Compra** (`Martlock`, `Bridgewatch`, `Fort Sterling`, `Lymhurst`, `Thetford`, `Caerleon` ou `Brecilien`) e filtrar entre **qualquer combinação de Mercados de Venda** (**5 Cidades Reais 100% Seguras**, **Mercado Negro NPC**, **Caerleon**, **Brecilien** ou **Flip Local na Mesma Cidade**).
-- Comparativo dinâmico por cidade/destino, filtro rápido de rotas 100% seguras (`0 ZV`), Simulador de Quantidade, exportação CSV e **vínculo direto com 1 clique (`🗺`) para o Mapa Interativo**.
+### 1. ⚖ Planejador de Marketflip (Mercado Negro & Caerleon)
+- Arbitragem otimizada de orçamento permitindo definir em qual Cidade Real fazer a compra (*Martlock*, *Bridgewatch*, *Fort Sterling*, *Lymhurst*, *Thetford* ou *Brecilien*) rumo ao **Mercado Negro (NPC)** ou **Caerleon (Jogadores)**.
+- Comparativo por cidade de compra, acompanhamento de compras, filtro anti-manipulação via histórico de 7 dias, Simulador de Quantidade, exportação CSV e **vínculo direto com 1 clique (`🗺`) para o Mapa Interativo**.
 
-### 2. 🗺 Mapa Interativo & Planejador de Rotas (100% Dados Oficiais `world.xml`)
-- Grafo cartográfico extraído **diretamente dos arquivos oficiais do cliente (`ao-bin-dumps / world.xml`)** com todas as **136 zonas reais** (Cidades, Vilas Iniciais, Zonas Azuis/Amarelas/Vermelhas, Cavernas/Passagens e *The Underway*) e **250 conexões exatas de portais**.
-- Algoritmo **Dijkstra Multi-Critério** (*Via The Underway*, *Superfície Anti-Gank*, *Mais Curta* e *100% Segura Azul/Amarela*), otimizador de paradas multi-cidades e consultor de montarias por valor de carga.
+### 2. 🗺 Mapa Interativo do Continente Real & Filtro de Recursos
+- Aparência cartográfica estilo jogo com imagem de terreno e costas gerada a partir das coordenadas oficiais `worldmapposition` (`ao-bin-dumps / world.xml`), brasões das facções, estradas e losangos de segurança (`III` a `VII`).
+- **Filtro Interativo de Recursos (`Madeira`, `Minério`, `Fibra`, `Pelego` e `Pedra`):** Destaca visualmente no mapa todas as zonas que possuem o recurso e Tier desejado (`T2+`, `T4+`, `T5+`, `T6+`, `Só T7`), diferenciando abundância primária (`★★★`), secundária (`★★`) e terciária (`★`) com ícones oficiais do Albion.
+- Algoritmo **Dijkstra Multi-Critério** com as **136 zonas e 250 conexões reais** (*Via The Underway*, *Superfície Anti-Gank*, *Mais Curta* e *100% Segura Azul/Amarela*) e consultor de montarias.
 
 ### 3. ⛏ Planejador e Calculadora de Refino
 - Cálculo ao vivo de todas as linhas de refino (`T3` a `T8`, `.0` a `.4`: **Tábuas**, **Barras de Metal**, **Couro**, **Tecido** e **Blocos de Pedra**), RRR oficial (`36,7%` / `53,9%`) e `Prata / Foco`.

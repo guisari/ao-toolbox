@@ -168,105 +168,17 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             out string heading)
         {
             List<CityPlanSummary> plans = new List<CityPlanSummary>();
+            heading = "Comparativo por Cidade de Compra rumo a Caerleon (clique em um card para visualizar o carrinho exclusivo daquela rota):";
 
-            if (req.SameCityOnly)
+            for (int c = 0; c < req.OriginCities.Length; c++)
             {
-                heading = "Comparativo de Flip Local na Mesma Cidade (sem viagem — clique para filtrar o carrinho):";
-                for (int i = 0; i < req.OriginCities.Length; i++)
-                {
-                    string city = req.OriginCities[i];
-                    List<OpportunityResult> sub = candidates.Where(o =>
-                        string.Equals(o.OriginCity, city, StringComparison.OrdinalIgnoreCase) &&
-                        string.Equals(GetPhysicalCityForMarket(o.DestMarket), city, StringComparison.OrdinalIgnoreCase)).ToList();
-                    plans.Add(BuildPortfolioPlan(city + " (Local)", city, city, 0, 0, sub, req));
-                }
-            }
-            else if (req.OriginCities.Length == 1 && req.DestMarkets.Length > 1)
-            {
-                string orig = req.OriginCities[0];
-                heading = "Comparativo por Destino comprando em " + orig + " (clique para ver o carrinho e abrir a rota):";
-
-                // Group Black Market + Caerleon together OR show each selected destination market!
-                // Showing each distinct physical destination city (with Caerleon combining BM+Caerleon if both selected, or individual markets)
-                for (int d = 0; d < req.DestMarkets.Length; d++)
-                {
-                    string dm = req.DestMarkets[d];
-                    int jumps;
-                    int reds;
-                    RoyalContinentGraph.Shared.GetCityPairMetrics(orig, dm, out jumps, out reds);
-                    string shortDest = string.Equals(dm, "Black Market", StringComparison.OrdinalIgnoreCase) ? "Mercado Negro" : dm;
-                    List<OpportunityResult> sub = candidates.Where(o =>
-                        string.Equals(o.OriginCity, orig, StringComparison.OrdinalIgnoreCase) &&
-                        string.Equals(o.DestMarket, dm, StringComparison.OrdinalIgnoreCase)).ToList();
-                    plans.Add(BuildPortfolioPlan(orig + " → " + shortDest, orig, dm, jumps, reds, sub, req));
-                }
-            }
-            else
-            {
-                // Group by single-trip physical route: (OriginCity -> PhysicalDestCity)
-                // Note: if going to Caerleon, one trip carries both Black Market and Caerleon items!
-                HashSet<string> destPhysSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                List<string> destPhysCities = new List<string>();
-                for (int d = 0; d < req.DestMarkets.Length; d++)
-                {
-                    string phys = GetPhysicalCityForMarket(req.DestMarkets[d]);
-                    if (destPhysSet.Add(phys)) destPhysCities.Add(phys);
-                }
-
-                if (destPhysCities.Count == 1)
-                {
-                    string targetPhys = destPhysCities[0];
-                    heading = "Comparativo por Cidade de Compra rumo a " + targetPhys + " (clique em um card para selecionar a rota):";
-                    for (int c = 0; c < req.OriginCities.Length; c++)
-                    {
-                        string orig = req.OriginCities[c];
-                        int jumps;
-                        int reds;
-                        RoyalContinentGraph.Shared.GetCityPairMetrics(orig, targetPhys, out jumps, out reds);
-                        List<OpportunityResult> sub = candidates.Where(o =>
-                            string.Equals(o.OriginCity, orig, StringComparison.OrdinalIgnoreCase) &&
-                            string.Equals(GetPhysicalCityForMarket(o.DestMarket), targetPhys, StringComparison.OrdinalIgnoreCase)).ToList();
-                        plans.Add(BuildPortfolioPlan(orig + " → " + targetPhys, orig, targetPhys, jumps, reds, sub, req));
-                    }
-                }
-                else
-                {
-                    heading = "Melhores Rotas Diretas Cidade → Destino (clique em um card para focar naquela viagem única):";
-                    List<CityPlanSummary> allPairs = new List<CityPlanSummary>();
-                    for (int c = 0; c < req.OriginCities.Length; c++)
-                    {
-                        string orig = req.OriginCities[c];
-                        for (int d = 0; d < destPhysCities.Count; d++)
-                        {
-                            string destPhys = destPhysCities[d];
-                            if (!req.AllowSameCityFlip && string.Equals(orig, destPhys, StringComparison.OrdinalIgnoreCase))
-                                continue;
-
-                            List<OpportunityResult> sub = candidates.Where(o =>
-                                string.Equals(o.OriginCity, orig, StringComparison.OrdinalIgnoreCase) &&
-                                string.Equals(GetPhysicalCityForMarket(o.DestMarket), destPhys, StringComparison.OrdinalIgnoreCase)).ToList();
-                            if (sub.Count == 0) continue;
-
-                            int jumps;
-                            int reds;
-                            RoyalContinentGraph.Shared.GetCityPairMetrics(orig, destPhys, out jumps, out reds);
-                            string label = string.Equals(orig, destPhys, StringComparison.OrdinalIgnoreCase)
-                                ? (orig + " (Local)")
-                                : (orig + " → " + destPhys);
-                            allPairs.Add(BuildPortfolioPlan(label, orig, destPhys, jumps, reds, sub, req));
-                        }
-                    }
-
-                    allPairs.Sort((a, b) =>
-                    {
-                        int cmp = b.ExpectedNetProfit.CompareTo(a.ExpectedNetProfit);
-                        if (cmp != 0) return cmp;
-                        return a.RedZones.CompareTo(b.RedZones);
-                    });
-
-                    plans = allPairs.Take(6).ToList();
-                    return plans;
-                }
+                string orig = req.OriginCities[c];
+                int jumps;
+                int reds;
+                RoyalContinentGraph.Shared.GetCityPairMetrics(orig, "Caerleon", out jumps, out reds);
+                List<OpportunityResult> sub = candidates.Where(o =>
+                    string.Equals(o.OriginCity, orig, StringComparison.OrdinalIgnoreCase)).ToList();
+                plans.Add(BuildPortfolioPlan(orig + " → Caerleon", orig, "Caerleon", jumps, reds, sub, req));
             }
 
             plans.Sort((a, b) =>
@@ -289,17 +201,19 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 req.OriginCities = new string[] { "Martlock", "Bridgewatch", "Fort Sterling", "Lymhurst", "Thetford" };
             }
 
-            if (req.DestMarkets == null || req.DestMarkets.Length == 0)
+            if (string.Equals(req.TargetMarket, "black_market", StringComparison.OrdinalIgnoreCase))
+                req.DestMarkets = new string[] { "Black Market" };
+            else if (string.Equals(req.TargetMarket, "caerleon", StringComparison.OrdinalIgnoreCase))
+                req.DestMarkets = new string[] { "Caerleon" };
+            else if (string.Equals(req.TargetMarket, "both", StringComparison.OrdinalIgnoreCase))
+                req.DestMarkets = new string[] { "Black Market", "Caerleon" };
+            else
             {
-                if (string.Equals(req.TargetMarket, "black_market", StringComparison.OrdinalIgnoreCase))
-                    req.DestMarkets = new string[] { "Black Market" };
-                else if (string.Equals(req.TargetMarket, "caerleon", StringComparison.OrdinalIgnoreCase))
-                    req.DestMarkets = new string[] { "Caerleon" };
-                else if (string.Equals(req.TargetMarket, "both", StringComparison.OrdinalIgnoreCase))
-                    req.DestMarkets = new string[] { "Black Market", "Caerleon" };
-                else
-                    req.DestMarkets = new string[] { "Black Market", "Caerleon", "Martlock", "Bridgewatch", "Fort Sterling", "Lymhurst", "Thetford" };
+                req.TargetMarket = "black_market";
+                req.DestMarkets = new string[] { "Black Market" };
             }
+            req.SameCityOnly = false;
+            req.AllowSameCityFlip = false;
 
             if (req.Tiers == null || req.Tiers.Length == 0) req.Tiers = new int[] { 4, 5, 6, 7, 8 };
             if (req.Enchants == null || req.Enchants.Length == 0) req.Enchants = new int[] { 0, 1, 2, 3 };

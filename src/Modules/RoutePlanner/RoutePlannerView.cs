@@ -615,7 +615,7 @@ namespace AOToolbox.Modules.RoutePlanner
             mainSplit.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
             mainSplit.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(292) });
 
-            _mapControl = new InteractiveMapControl(_graph);
+            _mapControl = new InteractiveMapControl(_graph, _services);
             _mapControl.NodeLeftClicked += OnMapNodeLeftClicked;
             _mapControl.NodeRightClicked += OnMapNodeRightClicked;
             Grid.SetColumn(_mapControl, 0);

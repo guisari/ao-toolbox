@@ -6,8 +6,8 @@ namespace AOToolbox.Core
     public static class AppVersion
     {
         public const string Name = "AO Toolbox";
-        public const string Version = "1.3.0";
-        public const string FullTitle = "AO Toolbox v1.3.0 — Albion Online (Americas)";
+        public const string Version = "1.4.0";
+        public const string FullTitle = "AO Toolbox v1.4.0 — Albion Online (Americas)";
         public const string LicenseName = "MIT License (Open Source)";
         public const string DefaultServerLabel = "Americas (West - west.albion-online-data.com)";
     }

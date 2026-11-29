@@ -3,7 +3,7 @@ chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 
-set "VER=1.3.0"
+set "VER=1.4.0"
 set "FW=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319"
 if not exist "%FW%\csc.exe" set "FW=%WINDIR%\Microsoft.NET\Framework\v4.0.30319"
 
@@ -42,6 +42,7 @@ if exist "AOToolbox.exe" move /y "AOToolbox.exe" "cache\AOToolbox_prev.bak" >nul
     "src\Modules\CaerleonAdvisor\CaerleonAdvisorModule.cs" ^
     "src\Modules\RoutePlanner\RoyalContinentData.cs" ^
     "src\Modules\RoutePlanner\RoyalContinentGraph.cs" ^
+    "src\Modules\RoutePlanner\RoyalTerrainRenderer.cs" ^
     "src\Modules\RoutePlanner\InteractiveMapControl.cs" ^
     "src\Modules\RoutePlanner\RoutePlannerView.cs" ^
     "src\Modules\RoutePlanner\RoutePlannerModule.cs" ^
