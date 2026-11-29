@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -10,7 +11,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Markup;
 using System.Windows.Media;
 using Microsoft.Win32;
 using AOToolbox.Core;
@@ -29,6 +29,10 @@ namespace AOToolbox.Modules.CaerleonAdvisor
         private readonly AppServices _services;
         private readonly MarketAnalyzer _analyzer;
         private readonly string _moduleId;
+
+        private ColumnDefinition _sidebarCol;
+        private Border _sidebarBorder;
+        private Button _btnToggleSidebar;
 
         private TextBox _txtBudget;
         private CheckBox _chkPremium;
@@ -65,15 +69,16 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
         private WrapPanel _cityCardsPanel;
 
+        private TabControl _tabs;
         private TabItem _tabPlan;
         private TabItem _tabAll;
         private TextBlock _lblPlanIntro;
+        private TextBlock _lblBoughtProgress;
         private DataGrid _planGrid;
         private TextBlock _lblPlanEmpty;
 
         private TextBox _txtSearch;
-        private CheckBox _chkHideSuspicious;
-        private ComboBox _cmbSort;
+        private ComboBox _cmbQuickFilter;
         private DataGrid _allGrid;
 
         private AnalyzeResponse _lastResponse;
@@ -82,6 +87,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
         private readonly ObservableCollection<OpportunityRowViewModel> _allRows = new ObservableCollection<OpportunityRowViewModel>();
         private bool _isScanning;
         private bool _hasAutoLoaded;
+        private bool _sidebarVisible = true;
 
         public CaerleonAdvisorView(AppServices services, MarketAnalyzer analyzer, string moduleId)
         {
@@ -103,6 +109,17 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             };
         }
 
+        public void TriggerScan(bool forceLive)
+        {
+            var unused = RunAnalysisAsync(forceLive);
+        }
+
+        public void FocusSearch()
+        {
+            if (_tabs != null && _tabAll != null) _tabs.SelectedItem = _tabAll;
+            if (_txtSearch != null) _txtSearch.Focus();
+        }
+
         public void SaveCurrentSettings()
         {
             _services.Settings.Save(_moduleId, BuildRequestFromControls(false));
@@ -111,12 +128,13 @@ namespace AOToolbox.Modules.CaerleonAdvisor
         private void BuildLayout()
         {
             Grid root = new Grid { Background = UiTheme.BgDarkBrush };
-            root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(346) });
+            _sidebarCol = new ColumnDefinition { Width = new GridLength(332) };
+            root.ColumnDefinitions.Add(_sidebarCol);
             root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            Border leftSidebar = BuildLeftSidebar();
-            Grid.SetColumn(leftSidebar, 0);
-            root.Children.Add(leftSidebar);
+            _sidebarBorder = BuildLeftSidebar();
+            Grid.SetColumn(_sidebarBorder, 0);
+            root.Children.Add(_sidebarBorder);
 
             Grid rightWorkspace = BuildRightWorkspace();
             Grid.SetColumn(rightWorkspace, 1);
@@ -141,21 +159,21 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             ScrollViewer scroll = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Padding = new Thickness(14, 12, 14, 12)
+                Padding = new Thickness(12, 12, 12, 12)
             };
             StackPanel form = new StackPanel();
 
-            // 1. Budget Card
+            // 1. Essential Card: Budget & Premium
             Border budgetCard = CreateSectionCard();
             StackPanel budgetStack = new StackPanel();
-            budgetStack.Children.Add(CreateLabel("💰 Prata Disponível para Investir"));
+            budgetStack.Children.Add(CreateLabel("Orçamento para Investir (Prata)"));
             _txtBudget = new TextBox
             {
                 Text = "1.500.000",
-                FontSize = 18,
+                FontSize = 17,
                 FontWeight = FontWeights.Bold,
                 Foreground = UiTheme.GoldBrush,
-                Padding = new Thickness(10, 7, 10, 7)
+                Padding = new Thickness(10, 6, 10, 6)
             };
             _txtBudget.LostFocus += (s, e) => FormatBudgetTextBox();
             _txtBudget.KeyDown += async (s, e) =>
@@ -168,7 +186,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             };
             budgetStack.Children.Add(_txtBudget);
 
-            WrapPanel presets = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            WrapPanel presets = new WrapPanel { Margin = new Thickness(0, 7, 0, 6) };
             long[] presetVals = new long[] { 250000, 500000, 1000000, 2500000, 5000000, 10000000, 25000000 };
             string[] presetLabels = new string[] { "250k", "500k", "1M", "2.5M", "5M", "10M", "25M" };
             for (int i = 0; i < presetVals.Length; i++)
@@ -178,8 +196,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 {
                     Content = presetLabels[i],
                     Style = (Style)Resources["MiniButton"],
-                    Margin = new Thickness(0, 0, 5, 5),
-                    Padding = new Thickness(7, 3, 7, 3)
+                    Margin = new Thickness(0, 0, 4, 4)
                 };
                 b.Click += async (s, e) =>
                 {
@@ -190,53 +207,39 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             }
             budgetStack.Children.Add(presets);
 
+            _chkPremium = new CheckBox
+            {
+                Content = "Conta com Premium Ativo",
+                FontWeight = FontWeights.SemiBold,
+                IsChecked = true,
+                Margin = new Thickness(0, 2, 0, 0)
+            };
+            _lblTaxHint = new TextBlock
+            {
+                Text = "Imposto de venda reduzido: 4%",
+                FontSize = 11,
+                Foreground = UiTheme.GreenBrush,
+                Margin = new Thickness(20, 2, 0, 6)
+            };
+            _chkPremium.Checked += async (s, e) => { UpdatePremiumHint(); if (_lastResponse != null) await RunAnalysisAsync(false); };
+            _chkPremium.Unchecked += async (s, e) => { UpdatePremiumHint(); if (_lastResponse != null) await RunAnalysisAsync(false); };
+            budgetStack.Children.Add(_chkPremium);
+            budgetStack.Children.Add(_lblTaxHint);
+
             _chkOnlyAffordable = new CheckBox
             {
-                Content = "Mostrar só itens dentro do orçamento",
-                IsChecked = true,
-                Margin = new Thickness(0, 6, 0, 0)
+                Content = "Ocultar itens acima do orçamento",
+                IsChecked = true
             };
             budgetStack.Children.Add(_chkOnlyAffordable);
             budgetCard.Child = budgetStack;
             form.Children.Add(budgetCard);
 
-            // 2. Premium Status Card
-            Border premCard = CreateSectionCard();
-            StackPanel premStack = new StackPanel();
-            _chkPremium = new CheckBox
-            {
-                Content = "👑 Conta com Premium Ativo",
-                FontWeight = FontWeights.Bold,
-                FontSize = 13.5,
-                IsChecked = true
-            };
-            _lblTaxHint = new TextBlock
-            {
-                Text = "Imposto de venda reduzido pela metade: 4%",
-                FontSize = 11.5,
-                Foreground = UiTheme.GreenBrush,
-                Margin = new Thickness(22, 3, 0, 0)
-            };
-            _chkPremium.Checked += async (s, e) =>
-            {
-                UpdatePremiumHint();
-                if (_lastResponse != null) await RunAnalysisAsync(false);
-            };
-            _chkPremium.Unchecked += async (s, e) =>
-            {
-                UpdatePremiumHint();
-                if (_lastResponse != null) await RunAnalysisAsync(false);
-            };
-            premStack.Children.Add(_chkPremium);
-            premStack.Children.Add(_lblTaxHint);
-            premCard.Child = premStack;
-            form.Children.Add(premCard);
-
-            // 3. Market & Strategy Card
+            // 2. Essential Card: Strategy
             Border stratCard = CreateSectionCard();
             StackPanel stratStack = new StackPanel();
 
-            stratStack.Children.Add(CreateLabel("🎯 Onde Vender em Caerleon"));
+            stratStack.Children.Add(CreateLabel("Mercado de Destino em Caerleon"));
             _cmbTargetMarket = CreateCombo(new ComboOption[]
             {
                 new ComboOption { Value = "black_market", Label = "Mercado Negro (NPC - Equipamentos)" },
@@ -254,7 +257,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             };
             stratStack.Children.Add(_cmbTargetMarket);
 
-            stratStack.Children.Add(CreateLabel("🧭 Planejamento da Viagem", 9));
+            stratStack.Children.Add(CreateLabel("Planejamento de Rota", 8));
             _cmbRouteMode = CreateCombo(new ComboOption[]
             {
                 new ComboOption { Value = "single_city", Label = "Melhor Cidade Única (1 Viagem Direta)" },
@@ -262,31 +265,27 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             }, 0);
             stratStack.Children.Add(_cmbRouteMode);
 
-            stratStack.Children.Add(CreateLabel("🛒 Como Comprar nas Cidades Reais", 9));
+            stratStack.Children.Add(CreateLabel("Compra na Origem", 8));
             _cmbBuyMode = CreateCombo(new ComboOption[]
             {
-                new ComboOption { Value = "instant", Label = "Compra Instantânea (Na hora - 0% taxa)" },
-                new ComboOption { Value = "order", Label = "Pedido de Compra (+2,5% taxa criação)" }
+                new ComboOption { Value = "instant", Label = "Compra Instantânea (0% taxa)" },
+                new ComboOption { Value = "order", Label = "Pedido de Compra (+2,5% taxa)" }
             }, 0);
             stratStack.Children.Add(_cmbBuyMode);
 
-            stratStack.Children.Add(CreateLabel("🏷️ Como Vender em Caerleon", 9));
+            stratStack.Children.Add(CreateLabel("Venda em Caerleon", 8));
             _cmbSellMode = CreateCombo(new ComboOption[]
             {
                 new ComboOption { Value = "best", Label = "Inteligente (Melhor Opção Validada)" },
-                new ComboOption { Value = "instant", Label = "Venda Instantânea (Prata na Hora!)" },
-                new ComboOption { Value = "order", Label = "Pedido de Venda (-1 prata + 2,5% taxa)" }
+                new ComboOption { Value = "instant", Label = "Venda Instantânea (Prata na Hora)" },
+                new ComboOption { Value = "order", Label = "Pedido de Venda (-1 prata + 2,5%)" }
             }, 0);
             stratStack.Children.Add(_cmbSellMode);
 
             stratCard.Child = stratStack;
             form.Children.Add(stratCard);
 
-            // 4. Origin Cities
-            Border cityCard = CreateSectionCard();
-            StackPanel cityStack = new StackPanel();
-            cityStack.Children.Add(CreateLabel("🏰 Cidades Reais de Compra (ZV = Zonas Vermelhas)"));
-
+            // 3. Collapsible Section: Origin Cities
             string[][] cities = new string[][]
             {
                 new string[] { "Martlock", "Martlock (2 ZV)" },
@@ -303,28 +302,22 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 {
                     Content = cities[i][1],
                     IsChecked = cities[i][0] != "Brecilien",
-                    Width = 142,
-                    Margin = new Thickness(0, 3, 4, 3)
+                    Width = 136,
+                    Margin = new Thickness(0, 2, 4, 3)
                 };
                 _cityChecks[cities[i][0]] = cb;
                 cityWrap.Children.Add(cb);
             }
-            cityStack.Children.Add(cityWrap);
-            cityCard.Child = cityStack;
-            form.Children.Add(cityCard);
+            form.Children.Add(UiControls.CreateFilterExpander(
+                "Cidades Reais de Origem",
+                "Selecione de onde deseja comprar (ZV = Zonas Vermelhas)",
+                cityWrap,
+                false));
 
-            // 5. Categories, Tiers, Enchants, Qualities
-            Border filterCard = CreateSectionCard();
+            // 4. Collapsible Section: Categories, Tiers, Enchantments & Qualities
             StackPanel filterStack = new StackPanel();
-
             DockPanel catHead = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
-            catHead.Children.Add(new TextBlock
-            {
-                Text = "🧰 Categorias de Itens",
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = UiTheme.TextMainBrush
-            });
+            catHead.Children.Add(CreateMutedLabel("Categorias:"));
             StackPanel catQuickBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             Button btnBmOnly = new Button { Content = "Só BM", Style = (Style)Resources["MiniButton"], Margin = new Thickness(0, 0, 4, 0) };
             btnBmOnly.Click += (s, e) =>
@@ -362,7 +355,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 {
                     Content = cats[i][1],
                     IsChecked = cats[i][2] == "1",
-                    Width = 142,
+                    Width = 136,
                     Margin = new Thickness(0, 2, 4, 3)
                 };
                 _catChecks[cats[i][0]] = cb;
@@ -370,7 +363,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             }
             filterStack.Children.Add(catWrap);
 
-            filterStack.Children.Add(CreateLabel("⚔️ Tiers:", 8));
+            filterStack.Children.Add(CreateLabel("Tiers:", 8));
             WrapPanel tierWrap = new WrapPanel();
             for (int t = 4; t <= 8; t++)
             {
@@ -380,7 +373,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             }
             filterStack.Children.Add(tierWrap);
 
-            filterStack.Children.Add(CreateLabel("✨ Encantamentos:", 7));
+            filterStack.Children.Add(CreateLabel("Encantamentos:", 7));
             WrapPanel enchWrap = new WrapPanel();
             for (int en = 0; en <= 4; en++)
             {
@@ -390,7 +383,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             }
             filterStack.Children.Add(enchWrap);
 
-            filterStack.Children.Add(CreateLabel("💎 Qualidades:", 7));
+            filterStack.Children.Add(CreateLabel("Qualidades:", 7));
             WrapPanel qualWrap = new WrapPanel();
             string[] qNames = new string[] { "", "Normal", "Bom", "Excepcional", "Excelente" };
             for (int q = 1; q <= 4; q++)
@@ -401,15 +394,14 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             }
             filterStack.Children.Add(qualWrap);
 
-            filterCard.Child = filterStack;
-            form.Children.Add(filterCard);
+            form.Children.Add(UiControls.CreateFilterExpander(
+                "Categorias, Tiers e Qualidades",
+                "Equipamentos T4–T8, encantamentos e qualidades",
+                filterStack,
+                false));
 
-            // 6. Risk Management
-            Border riskCard = CreateSectionCard();
-            StackPanel riskStack = new StackPanel();
-            riskStack.Children.Add(CreateLabel("🛡️ Filtros de Segurança e Diversificação"));
-
-            Grid riskGrid = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+            // 5. Collapsible Section: Risk & Margin Thresholds
+            Grid riskGrid = new Grid();
             riskGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             riskGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             riskGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -420,15 +412,13 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             r1.Children.Add(CreateMutedLabel("ROI Líquido Mín. (%)"));
             _txtMinRoi = new TextBox { Text = "10" };
             r1.Children.Add(_txtMinRoi);
-            Grid.SetRow(r1, 0); Grid.SetColumn(r1, 0);
-            riskGrid.Children.Add(r1);
+            Grid.SetRow(r1, 0); Grid.SetColumn(r1, 0); riskGrid.Children.Add(r1);
 
             StackPanel r2 = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
             r2.Children.Add(CreateMutedLabel("Lucro Mín. / Unid."));
             _txtMinProfit = new TextBox { Text = "1500" };
             r2.Children.Add(_txtMinProfit);
-            Grid.SetRow(r2, 0); Grid.SetColumn(r2, 2);
-            riskGrid.Children.Add(r2);
+            Grid.SetRow(r2, 0); Grid.SetColumn(r2, 2); riskGrid.Children.Add(r2);
 
             StackPanel r3 = new StackPanel();
             r3.Children.Add(CreateMutedLabel("Idade Máx. Preço"));
@@ -441,8 +431,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 new ComboOption { Value = "24", Label = "Até 24 horas" }
             }, 2);
             r3.Children.Add(_cmbMaxAge);
-            Grid.SetRow(r3, 1); Grid.SetColumn(r3, 0);
-            riskGrid.Children.Add(r3);
+            Grid.SetRow(r3, 1); Grid.SetColumn(r3, 0); riskGrid.Children.Add(r3);
 
             StackPanel r4 = new StackPanel();
             r4.Children.Add(CreateMutedLabel("Máx. Banca / Item"));
@@ -455,37 +444,38 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 new ComboOption { Value = "100", Label = "100% (Livre)" }
             }, 1);
             r4.Children.Add(_cmbMaxShare);
-            Grid.SetRow(r4, 1); Grid.SetColumn(r4, 2);
-            riskGrid.Children.Add(r4);
+            Grid.SetRow(r4, 1); Grid.SetColumn(r4, 2); riskGrid.Children.Add(r4);
 
-            riskStack.Children.Add(riskGrid);
-            riskCard.Child = riskStack;
-            form.Children.Add(riskCard);
+            form.Children.Add(UiControls.CreateFilterExpander(
+                "Segurança e Diversificação",
+                "Limites de ROI, idade máxima dos dados e % por item",
+                riskGrid,
+                false));
 
             scroll.Content = form;
             Grid.SetRow(scroll, 0);
             sidebarGrid.Children.Add(scroll);
 
-            // Bottom Action Bar
+            // Sticky Bottom Action Bar
             Border bottomBar = new Border
             {
-                Padding = new Thickness(14, 12, 14, 14),
-                Background = UiTheme.BrushHex("#111620"),
+                Padding = new Thickness(12, 10, 12, 12),
+                Background = UiTheme.BrushHex("#0E131C"),
                 BorderBrush = UiTheme.BorderBrush,
                 BorderThickness = new Thickness(0, 1, 0, 0)
             };
             StackPanel btnStack = new StackPanel();
             _btnAnalyze = new Button
             {
-                Content = "🔍 ANALISAR MERCADO AMERICAS",
+                Content = "Analisar Mercado Americas",
                 Style = (Style)Resources["PrimaryButton"],
-                Margin = new Thickness(0, 0, 0, 7)
+                Margin = new Thickness(0, 0, 0, 6)
             };
             _btnAnalyze.Click += async (s, e) => await RunAnalysisAsync(false);
 
             _btnForceRefresh = new Button
             {
-                Content = "⚡ Forçar Nova Leitura ao Vivo da API",
+                Content = "Atualizar Preços ao Vivo (F5)",
                 Style = (Style)Resources["SecondaryButton"]
             };
             _btnForceRefresh.Click += async (s, e) => await RunAnalysisAsync(true);
@@ -503,25 +493,40 @@ namespace AOToolbox.Modules.CaerleonAdvisor
         private Grid BuildRightWorkspace()
         {
             Grid right = new Grid { Margin = new Thickness(16, 10, 16, 14) };
-            right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Scan status
+            right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Toolbar + meta
             right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Progress
             right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // KPIs
             right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // City Cards
-            right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Sub-tabs
+            right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Tabs
+
+            // Row 0: Sidebar Toggle + Scan Metadata
+            DockPanel metaBar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            _btnToggleSidebar = new Button
+            {
+                Content = "◀ Ocultar Filtros",
+                Style = (Style)Resources["MiniButton"],
+                Padding = new Thickness(8, 3, 8, 3),
+                Margin = new Thickness(0, 0, 10, 0)
+            };
+            _btnToggleSidebar.Click += (s, e) => ToggleSidebar();
+            DockPanel.SetDock(_btnToggleSidebar, Dock.Left);
+            metaBar.Children.Add(_btnToggleSidebar);
 
             _lblScanMeta = new TextBlock
             {
-                Text = "Pronto para analisar oportunidades de arbitragem para Caerleon no servidor Americas.",
-                FontSize = 12,
+                Text = "Pronto para analisar oportunidades para Caerleon • Dica: clique em qualquer cabeçalho da tabela para ordenar de A–Z ou Z–A.",
+                FontSize = 11.5,
                 Foreground = UiTheme.TextMutedBrush,
-                Margin = new Thickness(0, 0, 0, 8)
+                VerticalAlignment = VerticalAlignment.Center
             };
-            Grid.SetRow(_lblScanMeta, 0);
-            right.Children.Add(_lblScanMeta);
+            metaBar.Children.Add(_lblScanMeta);
+            Grid.SetRow(metaBar, 0);
+            right.Children.Add(metaBar);
 
+            // Row 1: ProgressBar
             _progressBar = new ProgressBar
             {
-                Height = 4,
+                Height = 3,
                 IsIndeterminate = true,
                 Foreground = UiTheme.GoldBrush,
                 Background = UiTheme.BgInputBrush,
@@ -532,7 +537,8 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             Grid.SetRow(_progressBar, 1);
             right.Children.Add(_progressBar);
 
-            Grid kpiGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            // Row 2: 4 KPI Cards
+            Grid kpiGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             for (int c = 0; c < 4; c++)
             {
                 kpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -540,36 +546,36 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             }
 
             TextBlock revSub;
-            Border kpi1 = BuildKpiCard("INVESTIMENTO RECOMENDADO", out _kpiInvested, out _kpiRemaining, Brushes.White, false);
-            Border kpi2 = BuildKpiCard("RECEITA LÍQUIDA EM CAERLEON", out _kpiRevenue, out revSub, Brushes.White, false);
-            revSub.Text = "Já descontando taxas e impostos";
-            Border kpi3 = BuildKpiCard("LUCRO LÍQUIDO ESTIMADO", out _kpiProfit, out _kpiRoi, UiTheme.GreenBrush, true);
-            Border kpi4 = BuildKpiCard("ROTA RECOMENDADA", out _kpiRoute, out _kpiRouteSub, UiTheme.GoldBrush, false);
+            Border kpi1 = UiControls.CreateKpiCard("INVESTIMENTO RECOMENDADO", out _kpiInvested, out _kpiRemaining, Brushes.White, false);
+            Border kpi2 = UiControls.CreateKpiCard("RECEITA LÍQUIDA EM CAERLEON", out _kpiRevenue, out revSub, Brushes.White, false);
+            revSub.Text = "Impostos e taxas já descontados";
+            Border kpi3 = UiControls.CreateKpiCard("LUCRO LÍQUIDO ESTIMADO", out _kpiProfit, out _kpiRoi, UiTheme.GreenBrush, true);
+            Border kpi4 = UiControls.CreateKpiCard("ROTA SELECIONADA", out _kpiRoute, out _kpiRouteSub, UiTheme.GoldBrush, false);
 
             Grid.SetColumn(kpi1, 0); kpiGrid.Children.Add(kpi1);
             Grid.SetColumn(kpi2, 2); kpiGrid.Children.Add(kpi2);
             Grid.SetColumn(kpi3, 4); kpiGrid.Children.Add(kpi3);
             Grid.SetColumn(kpi4, 6); kpiGrid.Children.Add(kpi4);
-
             Grid.SetRow(kpiGrid, 2);
             right.Children.Add(kpiGrid);
 
+            // Row 3: Compact Clickable City Comparison Strip
             Border cityStripCard = new Border
             {
                 Background = UiTheme.BgPanelBrush,
                 BorderBrush = UiTheme.BorderBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(12, 9, 12, 9),
-                Margin = new Thickness(0, 0, 0, 12)
+                Padding = new Thickness(12, 8, 12, 6),
+                Margin = new Thickness(0, 0, 0, 10)
             };
             StackPanel cityStripStack = new StackPanel();
             cityStripStack.Children.Add(new TextBlock
             {
-                Text = "🏰 Comparativo Rápido por Cidade Real (clique em uma cidade para trocar o plano de compra):",
-                FontSize = 11.5,
+                Text = "Comparativo por Cidade Real (clique em um card para visualizar o carrinho exclusivo daquela rota):",
+                FontSize = 11,
                 Foreground = UiTheme.TextMutedBrush,
-                Margin = new Thickness(0, 0, 0, 7)
+                Margin = new Thickness(0, 0, 0, 6)
             });
             _cityCardsPanel = new WrapPanel();
             cityStripStack.Children.Add(_cityCardsPanel);
@@ -577,28 +583,63 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             Grid.SetRow(cityStripCard, 3);
             right.Children.Add(cityStripCard);
 
-            TabControl tabs = new TabControl();
+            // Row 4: Sub-Tabs
+            _tabs = new TabControl();
 
             // Sub-tab 1: Recommended Plan
-            _tabPlan = new TabItem { Header = "🎒 Plano de Compra para Seu Orçamento (0)" };
+            _tabPlan = new TabItem { Header = "Plano de Compra Otimizado (0)" };
             Grid planContainer = new Grid { Margin = new Thickness(10) };
             planContainer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             planContainer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             DockPanel planTop = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            StackPanel planRightBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+
+            _lblBoughtProgress = new TextBlock
+            {
+                Text = "",
+                FontSize = 11.5,
+                Foreground = UiTheme.GreenBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 10, 0)
+            };
+            Button btnSortPlanAz = new Button { Content = "A→Z", Style = (Style)Resources["MiniButton"], Margin = new Thickness(0, 0, 4, 0), ToolTip = "Ordenar itens de A a Z" };
+            btnSortPlanAz.Click += (s, e) => UiControls.ApplyColumnSort(_planGrid, "ItemNamePt", ListSortDirection.Ascending);
+            Button btnSortPlanZa = new Button { Content = "Z→A", Style = (Style)Resources["MiniButton"], Margin = new Thickness(0, 0, 8, 0), ToolTip = "Ordenar itens de Z a A" };
+            btnSortPlanZa.Click += (s, e) => UiControls.ApplyColumnSort(_planGrid, "ItemNamePt", ListSortDirection.Descending);
+
+            Button btnUncheckAll = new Button
+            {
+                Content = "Limpar Marcados",
+                Style = (Style)Resources["MiniButton"],
+                Margin = new Thickness(0, 0, 6, 0),
+                Padding = new Thickness(8, 4, 8, 4)
+            };
+            btnUncheckAll.Click += (s, e) =>
+            {
+                for (int i = 0; i < _planRows.Count; i++) _planRows[i].IsBought = false;
+                UpdateBoughtProgress();
+            };
+
             Button btnCopyList = new Button
             {
-                Content = "📋 Copiar Lista Completa",
+                Content = "Copiar Lista Completa",
                 Style = (Style)Resources["SecondaryButton"]
             };
             btnCopyList.Click += (s, e) => CopyFullShoppingPlan();
-            DockPanel.SetDock(btnCopyList, Dock.Right);
-            planTop.Children.Add(btnCopyList);
+
+            planRightBtns.Children.Add(_lblBoughtProgress);
+            planRightBtns.Children.Add(btnSortPlanAz);
+            planRightBtns.Children.Add(btnSortPlanZa);
+            planRightBtns.Children.Add(btnUncheckAll);
+            planRightBtns.Children.Add(btnCopyList);
+            DockPanel.SetDock(planRightBtns, Dock.Right);
+            planTop.Children.Add(planRightBtns);
 
             _lblPlanIntro = new TextBlock
             {
-                Text = "Informe seu orçamento à esquerda e clique em Analisar.",
-                FontSize = 12.5,
+                Text = "Informe seu orçamento e clique em Analisar.",
+                FontSize = 12,
                 Foreground = UiTheme.TextMainBrush,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextWrapping = TextWrapping.Wrap
@@ -613,9 +654,9 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
             _lblPlanEmpty = new TextBlock
             {
-                Text = "Nenhuma oportunidade segura encontrada com esses filtros. Tente reduzir o ROI mínimo, aumentar a idade máxima dos preços ou marcar mais categorias.",
+                Text = "Nenhuma oportunidade segura encontrada com esses filtros. Tente reduzir o ROI mínimo, aumentar a idade máxima dos preços ou habilitar mais categorias.",
                 Foreground = UiTheme.TextMutedBrush,
-                FontSize = 13,
+                FontSize = 12.5,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Visibility = Visibility.Collapsed,
@@ -626,10 +667,10 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             planContainer.Children.Add(_lblPlanEmpty);
 
             _tabPlan.Content = planContainer;
-            tabs.Items.Add(_tabPlan);
+            _tabs.Items.Add(_tabPlan);
 
             // Sub-tab 2: All Opportunities
-            _tabAll = new TabItem { Header = "📊 Todas as Oportunidades Encontradas (0)" };
+            _tabAll = new TabItem { Header = "Todas as Oportunidades (0)" };
             Grid allContainer = new Grid { Margin = new Thickness(10) };
             allContainer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             allContainer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -640,44 +681,37 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             allToolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(225) });
             allToolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            _txtSearch = new TextBox
-            {
-                Margin = new Thickness(0, 0, 10, 0),
-                ToolTip = "Digite parte do nome do item em PT-BR, EN-US, cidade ou ID"
-            };
+            Border searchBorder = UiControls.CreateSearchBox("Buscar por nome do item (PT/EN), cidade ou ID (Ctrl+F)...", out _txtSearch);
             _txtSearch.TextChanged += (s, e) => RefreshAllGrid();
-            Grid.SetColumn(_txtSearch, 0);
-            allToolbar.Children.Add(_txtSearch);
+            searchBorder.Margin = new Thickness(0, 0, 8, 0);
+            Grid.SetColumn(searchBorder, 0);
+            allToolbar.Children.Add(searchBorder);
 
-            _chkHideSuspicious = new CheckBox
-            {
-                Content = "Ocultar alertas de preço inflado",
-                IsChecked = true,
-                Margin = new Thickness(0, 0, 12, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _chkHideSuspicious.Checked += (s, e) => RefreshAllGrid();
-            _chkHideSuspicious.Unchecked += (s, e) => RefreshAllGrid();
-            Grid.SetColumn(_chkHideSuspicious, 1);
-            allToolbar.Children.Add(_chkHideSuspicious);
+            StackPanel quickSortStack = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 8, 0) };
+            Button btnAllAz = new Button { Content = "Item A→Z", Style = (Style)Resources["MiniButton"], Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 0, 4, 0) };
+            btnAllAz.Click += (s, e) => UiControls.ApplyColumnSort(_allGrid, "ItemNamePt", ListSortDirection.Ascending);
+            Button btnAllZa = new Button { Content = "Item Z→A", Style = (Style)Resources["MiniButton"], Padding = new Thickness(8, 5, 8, 5) };
+            btnAllZa.Click += (s, e) => UiControls.ApplyColumnSort(_allGrid, "ItemNamePt", ListSortDirection.Descending);
+            quickSortStack.Children.Add(btnAllAz);
+            quickSortStack.Children.Add(btnAllZa);
+            Grid.SetColumn(quickSortStack, 1);
+            allToolbar.Children.Add(quickSortStack);
 
-            _cmbSort = CreateCombo(new ComboOption[]
+            _cmbQuickFilter = CreateCombo(new ComboOption[]
             {
-                new ComboOption { Value = "score", Label = "Ordenar: Melhor Risco/Retorno" },
-                new ComboOption { Value = "profit", Label = "Ordenar: Maior Lucro Unitário" },
-                new ComboOption { Value = "roi", Label = "Ordenar: Maior ROI (%)" },
-                new ComboOption { Value = "volume", Label = "Ordenar: Maior Volume 7d" },
-                new ComboOption { Value = "cost_asc", Label = "Ordenar: Menor Preço Compra" },
-                new ComboOption { Value = "fresh", Label = "Ordenar: Dados Mais Recentes" }
+                new ComboOption { Value = "safe", Label = "Filtro: Todos os Seguros" },
+                new ComboOption { Value = "instant_only", Label = "Filtro: Só Venda Instantânea" },
+                new ComboOption { Value = "high_conf", Label = "Filtro: Só Alta Confiança" },
+                new ComboOption { Value = "all_raw", Label = "Filtro: Mostrar Todos (Incl. Alertas)" }
             }, 0);
-            _cmbSort.Margin = new Thickness(0, 0, 8, 0);
-            _cmbSort.SelectionChanged += (s, e) => RefreshAllGrid();
-            Grid.SetColumn(_cmbSort, 2);
-            allToolbar.Children.Add(_cmbSort);
+            _cmbQuickFilter.Margin = new Thickness(0, 0, 8, 0);
+            _cmbQuickFilter.SelectionChanged += (s, e) => RefreshAllGrid();
+            Grid.SetColumn(_cmbQuickFilter, 2);
+            allToolbar.Children.Add(_cmbQuickFilter);
 
             Button btnCsv = new Button
             {
-                Content = "💾 Exportar CSV",
+                Content = "Exportar CSV",
                 Style = (Style)Resources["SecondaryButton"]
             };
             btnCsv.Click += (s, e) => ExportCsvDialog();
@@ -692,10 +726,10 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             allContainer.Children.Add(_allGrid);
 
             _tabAll.Content = allContainer;
-            tabs.Items.Add(_tabAll);
+            _tabs.Items.Add(_tabAll);
 
-            Grid.SetRow(tabs, 4);
-            right.Children.Add(tabs);
+            Grid.SetRow(_tabs, 4);
+            right.Children.Add(_tabs);
 
             return right;
         }
@@ -710,128 +744,81 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 if (row != null) OpenSimulator(row.Opp);
             };
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "✓",
-                Width = new DataGridLength(38),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <CheckBox IsChecked='{Binding IsBought, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}'
-                                  HorizontalAlignment='Center' VerticalAlignment='Center'
-                                  ToolTip='Marcar item como já comprado'/>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("✓", "IsBought", new DataGridLength(44), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <CheckBox IsChecked='{Binding IsBought, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}'
+                              HorizontalAlignment='Center' VerticalAlignment='Center'
+                              ToolTip='Marcar item como comprado'/>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "ITEM (1 CLIQUE P/ COPIAR NO JOGO)",
-                Width = new DataGridLength(2.2, DataGridLengthUnitType.Star),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel Orientation='Horizontal' Opacity='{Binding RowOpacity}'>
-                            <Border Width='42' Height='42' CornerRadius='6' Background='#0D1117' BorderBrush='#2B364B' BorderThickness='1' Margin='0,0,9,0'>
-                                <Image Source='{Binding Icon.Source}' Width='38' Height='38'/>
-                            </Border>
-                            <StackPanel VerticalAlignment='Center'>
-                                <TextBlock Text='{Binding ItemNamePt}' FontWeight='SemiBold' FontSize='12.5' Foreground='White'/>
-                                <StackPanel Orientation='Horizontal' Margin='0,3,0,0'>
-                                    <TextBlock Text='{Binding SubInfo}' FontSize='11' Foreground='#94A3B8' VerticalAlignment='Center' Margin='0,0,8,0'/>
-                                    <Button Content='Copiar PT' Tag='CopyPt' Style='{DynamicResource MiniButton}' Margin='0,0,4,0'/>
-                                    <Button Content='Copiar EN' Tag='CopyEn' Style='{DynamicResource MiniButton}'/>
-                                </StackPanel>
+            dg.Columns.Add(UiControls.CreateColumn("ITEM", "ItemNamePt", new DataGridLength(2.2, DataGridLengthUnitType.Star), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel Orientation='Horizontal' Opacity='{Binding RowOpacity}'>
+                        <Border Width='38' Height='38' CornerRadius='6' Background='#0B0F15' BorderBrush='#243044' BorderThickness='1' Margin='0,0,9,0'>
+                            <Image Source='{Binding Icon.Source}' Width='34' Height='34'/>
+                        </Border>
+                        <StackPanel VerticalAlignment='Center'>
+                            <TextBlock Text='{Binding ItemNamePt}' FontWeight='SemiBold' FontSize='12.5' Foreground='White'/>
+                            <StackPanel Orientation='Horizontal' Margin='0,2,0,0'>
+                                <TextBlock Text='{Binding SubInfo}' FontSize='10.5' Foreground='#8B9BB4' VerticalAlignment='Center' Margin='0,0,8,0'/>
+                                <Button Content='PT' Tag='CopyPt' ToolTip='Copiar nome em Português' Style='{DynamicResource MiniButton}' Margin='0,0,3,0'/>
+                                <Button Content='EN' Tag='CopyEn' ToolTip='Copiar nome em Inglês' Style='{DynamicResource MiniButton}'/>
                             </StackPanel>
                         </StackPanel>
-                    </DataTemplate>")
-            });
+                    </StackPanel>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "QTD.",
-                Width = new DataGridLength(82),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel Opacity='{Binding RowOpacity}'>
-                            <Border Background='#2B2312' BorderBrush='#85651D' BorderThickness='1' CornerRadius='5' Padding='7,2' HorizontalAlignment='Left'>
-                                <TextBlock Text='{Binding QtyText}' FontWeight='Bold' FontSize='13' Foreground='#F0B429'/>
-                            </Border>
-                            <TextBlock Text='{Binding ShareText}' FontSize='10.5' Foreground='#94A3B8' Margin='0,2,0,0'/>
-                        </StackPanel>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("QTD.", "Entry.RecommendedQty", new DataGridLength(82), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel Opacity='{Binding RowOpacity}'>
+                        <TextBlock Text='{Binding QtyText}' FontWeight='Bold' FontSize='13' Foreground='#F0B429'/>
+                        <TextBlock Text='{Binding ShareText}' FontSize='10.5' Foreground='#8B9BB4'/>
+                    </StackPanel>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "COMPRAR EM",
-                Width = new DataGridLength(1.25, DataGridLengthUnitType.Star),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel Opacity='{Binding RowOpacity}'>
-                            <TextBlock Text='{Binding OriginTitle}' FontWeight='SemiBold' FontSize='12.5' Foreground='#F1F5F9'/>
-                            <TextBlock Text='{Binding OriginSub}' FontSize='11' Foreground='#94A3B8'/>
-                        </StackPanel>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("CIDADE ORIGEM", "OriginTitle", new DataGridLength(1.25, DataGridLengthUnitType.Star), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel Opacity='{Binding RowOpacity}'>
+                        <TextBlock Text='{Binding OriginTitle}' FontWeight='SemiBold' FontSize='12.5' Foreground='#F1F5F9'/>
+                        <TextBlock Text='{Binding OriginSub}' FontSize='10.5' Foreground='#8B9BB4'/>
+                    </StackPanel>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "CUSTO TOTAL",
-                Width = new DataGridLength(105),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <TextBlock Text='{Binding TotalCostText}' FontWeight='Bold' FontSize='12.5' Foreground='White' Opacity='{Binding RowOpacity}'/>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("CUSTO TOTAL", "Entry.TotalCost", new DataGridLength(108), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <TextBlock Text='{Binding TotalCostText}' FontWeight='SemiBold' FontSize='12.5' Foreground='White' Opacity='{Binding RowOpacity}'/>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "VENDER EM CAERLEON",
-                Width = new DataGridLength(1.35, DataGridLengthUnitType.Star),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel Opacity='{Binding RowOpacity}'>
-                            <Border Background='{Binding DestBadgeBg}' CornerRadius='9' Padding='7,1' HorizontalAlignment='Left'>
-                                <TextBlock Text='{Binding DestBadgeText}' FontSize='11' FontWeight='SemiBold' Foreground='{Binding DestBadgeFg}'/>
-                            </Border>
-                            <TextBlock Text='{Binding DestSub}' FontSize='11' Foreground='#94A3B8' Margin='0,2,0,0'/>
-                        </StackPanel>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("DESTINO CAERLEON", "DestBadgeText", new DataGridLength(1.3, DataGridLengthUnitType.Star), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel Opacity='{Binding RowOpacity}'>
+                        <Border Background='{Binding DestBadgeBg}' CornerRadius='5' Padding='6,1' HorizontalAlignment='Left'>
+                            <TextBlock Text='{Binding DestBadgeText}' FontSize='10.5' FontWeight='SemiBold' Foreground='{Binding DestBadgeFg}'/>
+                        </Border>
+                        <TextBlock Text='{Binding DestSub}' FontSize='10.5' Foreground='#8B9BB4' Margin='0,2,0,0'/>
+                    </StackPanel>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "LUCRO LÍQ. TOTAL",
-                Width = new DataGridLength(125),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel Opacity='{Binding RowOpacity}'>
-                            <TextBlock Text='{Binding ProfitText}' FontWeight='Bold' FontSize='13' Foreground='#34D399'/>
-                            <TextBlock Text='{Binding RoiText}' FontWeight='SemiBold' FontSize='11' Foreground='#86EFAC'/>
-                        </StackPanel>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("LUCRO LÍQUIDO", "Entry.TotalNetProfit", new DataGridLength(122), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel Opacity='{Binding RowOpacity}'>
+                        <TextBlock Text='{Binding ProfitText}' FontWeight='Bold' FontSize='12.5' Foreground='#34D399'/>
+                        <TextBlock Text='{Binding RoiText}' FontSize='10.5' Foreground='#86EFAC'/>
+                    </StackPanel>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "GIRO (7D)",
-                Width = new DataGridLength(95),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel Opacity='{Binding RowOpacity}'>
-                            <TextBlock Text='{Binding LiquidityText}' FontWeight='SemiBold' FontSize='12' Foreground='#E6EDF3'/>
-                            <TextBlock Text='{Binding LiquiditySub}' FontSize='10.5' Foreground='#94A3B8'/>
-                        </StackPanel>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("GIRO 7D", "Opp.AvgDailyVolume", new DataGridLength(95), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel Opacity='{Binding RowOpacity}'>
+                        <TextBlock Text='{Binding LiquidityText}' FontWeight='SemiBold' FontSize='12' Foreground='#E6EDF3'/>
+                        <TextBlock Text='{Binding LiquiditySub}' FontSize='10' Foreground='#8B9BB4'/>
+                    </StackPanel>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "RAIO-X",
-                Width = new DataGridLength(80),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <Button Content='🧮 Simular' Tag='Simular' Style='{DynamicResource MiniButton}' Padding='7,4'/>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("", null, new DataGridLength(78), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <Button Content='Simular' Tag='Simular' Style='{DynamicResource MiniButton}' Padding='7,4'/>
+                </DataTemplate>"));
 
             return dg;
         }
@@ -846,131 +833,106 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 if (row != null) OpenSimulator(row.Opp);
             };
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "ITEM (DUPLO CLIQUE P/ SIMULAR)",
-                Width = new DataGridLength(2.2, DataGridLengthUnitType.Star),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel Orientation='Horizontal'>
-                            <Border Width='40' Height='40' CornerRadius='6' Background='#0D1117' BorderBrush='#2B364B' BorderThickness='1' Margin='0,0,9,0'>
-                                <Image Source='{Binding Icon.Source}' Width='36' Height='36'/>
-                            </Border>
-                            <StackPanel VerticalAlignment='Center'>
-                                <TextBlock Text='{Binding ItemNamePt}' FontWeight='SemiBold' FontSize='12.5' Foreground='White'/>
-                                <StackPanel Orientation='Horizontal' Margin='0,3,0,0'>
-                                    <TextBlock Text='{Binding SubInfo}' FontSize='11' Foreground='#94A3B8' VerticalAlignment='Center' Margin='0,0,8,0'/>
-                                    <Button Content='Copiar PT' Tag='CopyPt' Style='{DynamicResource MiniButton}' Margin='0,0,4,0'/>
-                                    <Button Content='Copiar EN' Tag='CopyEn' Style='{DynamicResource MiniButton}'/>
-                                </StackPanel>
+            dg.Columns.Add(UiControls.CreateColumn("ITEM", "ItemNamePt", new DataGridLength(2.1, DataGridLengthUnitType.Star), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel Orientation='Horizontal'>
+                        <Border Width='38' Height='38' CornerRadius='6' Background='#0B0F15' BorderBrush='#243044' BorderThickness='1' Margin='0,0,9,0'>
+                            <Image Source='{Binding Icon.Source}' Width='34' Height='34'/>
+                        </Border>
+                        <StackPanel VerticalAlignment='Center'>
+                            <TextBlock Text='{Binding ItemNamePt}' FontWeight='SemiBold' FontSize='12.5' Foreground='White'/>
+                            <StackPanel Orientation='Horizontal' Margin='0,2,0,0'>
+                                <TextBlock Text='{Binding SubInfo}' FontSize='10.5' Foreground='#8B9BB4' VerticalAlignment='Center' Margin='0,0,8,0'/>
+                                <Button Content='PT' Tag='CopyPt' ToolTip='Copiar nome em Português' Style='{DynamicResource MiniButton}' Margin='0,0,3,0'/>
+                                <Button Content='EN' Tag='CopyEn' ToolTip='Copiar nome em Inglês' Style='{DynamicResource MiniButton}'/>
                             </StackPanel>
                         </StackPanel>
-                    </DataTemplate>")
-            });
+                    </StackPanel>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "ORIGEM & COMPRA",
-                Width = new DataGridLength(1.25, DataGridLengthUnitType.Star),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel>
-                            <TextBlock Text='{Binding OriginTitle}' FontWeight='SemiBold' FontSize='12.5' Foreground='#F1F5F9'/>
-                            <TextBlock Text='{Binding OriginSub}' FontSize='11' Foreground='#94A3B8'/>
-                        </StackPanel>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("CIDADE", "Opp.OriginCity", new DataGridLength(112), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel>
+                        <TextBlock Text='{Binding Opp.OriginCity}' FontWeight='SemiBold' FontSize='12' Foreground='#F1F5F9'/>
+                        <TextBlock Text='{Binding OriginSub}' FontSize='10' Foreground='#8B9BB4'/>
+                    </StackPanel>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "DESTINO & VENDA",
-                Width = new DataGridLength(1.35, DataGridLengthUnitType.Star),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel>
-                            <StackPanel Orientation='Horizontal'>
-                                <Border Background='{Binding DestBadgeBg}' CornerRadius='9' Padding='7,1' Margin='0,0,6,0'>
-                                    <TextBlock Text='{Binding DestBadgeText}' FontSize='11' FontWeight='SemiBold' Foreground='{Binding DestBadgeFg}'/>
-                                </Border>
-                                <TextBlock Text='{Binding DestPriceText}' FontWeight='Bold' FontSize='12.5' Foreground='White'/>
-                            </StackPanel>
-                            <TextBlock Text='{Binding DestSub}' FontSize='11' Foreground='#94A3B8' Margin='0,2,0,0'/>
-                        </StackPanel>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("COMPRA", "Opp.UnitBuyCost", new DataGridLength(96), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <TextBlock Text='{Binding Opp.UnitBuyCost, StringFormat={}{0:N0}}' FontWeight='SemiBold' FontSize='12.5' Foreground='White'/>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "LUCRO / UN.",
-                Width = new DataGridLength(105),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <TextBlock Text='{Binding UnitProfitText}' FontWeight='Bold' FontSize='13' Foreground='#34D399'/>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("DESTINO", "DestBadgeText", new DataGridLength(122), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <Border Background='{Binding DestBadgeBg}' CornerRadius='5' Padding='7,2' HorizontalAlignment='Left'>
+                        <TextBlock Text='{Binding DestBadgeText}' FontSize='10.5' FontWeight='SemiBold' Foreground='{Binding DestBadgeFg}'/>
+                    </Border>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "ROI LÍQ.",
-                Width = new DataGridLength(82),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <TextBlock Text='{Binding RoiText}' FontWeight='Bold' FontSize='12.5' Foreground='#86EFAC'/>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("VENDA BRUTA", "Opp.RawSellPrice", new DataGridLength(125), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel>
+                        <TextBlock Text='{Binding DestPriceText}' FontWeight='SemiBold' FontSize='12.5' Foreground='White'/>
+                        <TextBlock Text='{Binding DestSub}' FontSize='10' Foreground='#8B9BB4'/>
+                    </StackPanel>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "MÁX. C/ BANCA",
-                Width = new DataGridLength(98),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <TextBlock Text='{Binding MaxUnitsText}' FontWeight='SemiBold' FontSize='12' Foreground='#F0B429'/>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("LUCRO / UN.", "Opp.UnitNetProfit", new DataGridLength(105), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <TextBlock Text='{Binding UnitProfitText}' FontWeight='Bold' FontSize='12.5' Foreground='#34D399'/>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "VOLUME 7D / MÉDIA",
-                Width = new DataGridLength(120),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel>
-                            <TextBlock Text='{Binding VolumeMain}' FontWeight='SemiBold' FontSize='12' Foreground='#E6EDF3'/>
-                            <TextBlock Text='{Binding VolumeSub}' FontSize='10.5' Foreground='#94A3B8'/>
-                        </StackPanel>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("ROI %", "Opp.RoiPercent", new DataGridLength(80), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <TextBlock Text='{Binding RoiText}' FontWeight='Bold' FontSize='12' Foreground='#86EFAC'/>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "CONFIANÇA",
-                Width = new DataGridLength(145),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
-                            <Border Background='{Binding ConfidenceBg}' CornerRadius='9' Padding='8,3' ToolTip='{Binding WarningTooltip}'>
-                                <TextBlock Text='{Binding ConfidenceText}' FontSize='11' FontWeight='SemiBold' Foreground='{Binding ConfidenceFg}'/>
-                            </Border>
-                        </StackPanel>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("MÁX. BANCA", "Opp.MaxAffordableUnits", new DataGridLength(94), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <TextBlock Text='{Binding MaxUnitsText}' FontWeight='SemiBold' FontSize='12' Foreground='#F0B429'/>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "",
-                Width = new DataGridLength(78),
-                CellTemplate = ParseTemplate(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <Button Content='🧮 Simular' Tag='Simular' Style='{DynamicResource MiniButton}' Padding='6,4'/>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("VOL. 7D", "Opp.AvgDailyVolume", new DataGridLength(110), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel>
+                        <TextBlock Text='{Binding VolumeMain}' FontWeight='SemiBold' FontSize='12' Foreground='#E6EDF3'/>
+                        <TextBlock Text='{Binding VolumeSub}' FontSize='10' Foreground='#8B9BB4'/>
+                    </StackPanel>
+                </DataTemplate>"));
+
+            dg.Columns.Add(UiControls.CreateColumn("CONFIANÇA", "ConfidenceText", new DataGridLength(136), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <Border Background='{Binding ConfidenceBg}' CornerRadius='5' Padding='7,2' HorizontalAlignment='Left' ToolTip='{Binding WarningTooltip}'>
+                        <TextBlock Text='{Binding ConfidenceText}' FontSize='10.5' FontWeight='SemiBold' Foreground='{Binding ConfidenceFg}'/>
+                    </Border>
+                </DataTemplate>"));
+
+            dg.Columns.Add(UiControls.CreateColumn("", null, new DataGridLength(74), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <Button Content='Simular' Tag='Simular' Style='{DynamicResource MiniButton}' Padding='6,4'/>
+                </DataTemplate>"));
 
             return dg;
         }
 
+        private void ToggleSidebar()
+        {
+            _sidebarVisible = !_sidebarVisible;
+            _sidebarBorder.Visibility = _sidebarVisible ? Visibility.Visible : Visibility.Collapsed;
+            _sidebarCol.Width = _sidebarVisible ? new GridLength(332) : new GridLength(0);
+            _btnToggleSidebar.Content = _sidebarVisible ? "◀ Ocultar Filtros" : "▶ Mostrar Filtros";
+        }
+
         private void OnGridButtonClick(object sender, RoutedEventArgs e)
         {
+            CheckBox chk = e.OriginalSource as CheckBox;
+            if (chk != null && chk.DataContext is PlanRowViewModel)
+            {
+                Dispatcher.BeginInvoke(new Action(UpdateBoughtProgress));
+                return;
+            }
+
             Button btn = e.OriginalSource as Button;
             if (btn == null || !(btn.Tag is string)) return;
             string tag = (string)btn.Tag;
@@ -985,13 +947,13 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             if (tag == "CopyPt")
             {
                 FormatHelpers.SafeSetClipboard(opp.SearchNamePt);
-                _services.ShowToast("✅ Copiado: \"" + opp.SearchNamePt + "\" (cole com Ctrl+V no mercado!)");
+                _services.ShowToast("Copiado: \"" + opp.SearchNamePt + "\" (cole com Ctrl+V no mercado)");
                 e.Handled = true;
             }
             else if (tag == "CopyEn")
             {
                 FormatHelpers.SafeSetClipboard(opp.SearchNameEn);
-                _services.ShowToast("✅ Copiado: \"" + opp.SearchNameEn + "\" (EN-US)");
+                _services.ShowToast("Copiado: \"" + opp.SearchNameEn + "\" (EN-US)");
                 e.Handled = true;
             }
             else if (tag == "Simular")
@@ -999,6 +961,23 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 OpenSimulator(opp);
                 e.Handled = true;
             }
+        }
+
+        private void UpdateBoughtProgress()
+        {
+            int boughtCount = 0;
+            long spent = 0;
+            for (int i = 0; i < _planRows.Count; i++)
+            {
+                if (_planRows[i].IsBought)
+                {
+                    boughtCount++;
+                    spent += _planRows[i].Entry.TotalCost;
+                }
+            }
+            _lblBoughtProgress.Text = boughtCount > 0
+                ? string.Format(FormatHelpers.PtBr, "Comprados: {0}/{1} ({2:N0} prata)", boughtCount, _planRows.Count, spent)
+                : "";
         }
 
         private void OpenSimulator(OpportunityResult opp)
@@ -1022,7 +1001,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             _progressBar.Visibility = Visibility.Visible;
             _lblScanMeta.Text = forceRefresh
                 ? "Baixando preços ao vivo da API Americas (west.albion-online-data.com)..."
-                : "Analisando preços, impostos, histórico de 7 dias e montando sua carteira...";
+                : "Analisando preços, impostos, histórico de 7 dias e otimizando sua carteira...";
 
             try
             {
@@ -1055,8 +1034,8 @@ namespace AOToolbox.Modules.CaerleonAdvisor
         {
             string sourceInfo = resp.UsedCachedPrices ? "Cache rápido (<2 min)" : "Dados ao vivo da API";
             _lblScanMeta.Text = string.Format(FormatHelpers.PtBr,
-                "{0:N0} itens analisados em {1:0.00}s  •  {2}  •  Atualizado às {3}",
-                resp.ScannedItemCount, resp.ElapsedMs / 1000.0, sourceInfo, resp.GeneratedAtLocal);
+                "{0:N0} itens analisados em {1:0.00}s  •  {2}  •  Clique em qualquer coluna para ordenar (A–Z / Z–A)",
+                resp.ScannedItemCount, resp.ElapsedMs / 1000.0, sourceInfo);
 
             RenderPlanAndKpis(_activeCityPlan, resp.Budget);
             RenderCityCards(resp);
@@ -1068,10 +1047,10 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             if (plan == null) return;
 
             _kpiInvested.Text = plan.TotalInvested.ToString("N0", FormatHelpers.PtBr) + " prata";
-            _kpiRemaining.Text = "Sobra da banca: " + plan.RemainingBudget.ToString("N0", FormatHelpers.PtBr) + " prata";
+            _kpiRemaining.Text = "Sobra: " + plan.RemainingBudget.ToString("N0", FormatHelpers.PtBr) + " prata";
             _kpiRevenue.Text = plan.ExpectedNetRevenue.ToString("N0", FormatHelpers.PtBr) + " prata";
             _kpiProfit.Text = "+" + plan.ExpectedNetProfit.ToString("N0", FormatHelpers.PtBr) + " prata";
-            _kpiRoi.Text = string.Format(FormatHelpers.PtBr, "ROI Líquido da Carteira: +{0:0.0}%", plan.PortfolioRoiPercent);
+            _kpiRoi.Text = string.Format(FormatHelpers.PtBr, "ROI Líquido: +{0:0.0}%", plan.PortfolioRoiPercent);
             _kpiRoute.Text = plan.City.StartsWith("Multi", StringComparison.OrdinalIgnoreCase)
                 ? "Multi-Cidades"
                 : plan.City + " → Caerleon";
@@ -1079,26 +1058,27 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 ? string.Format("{0} itens ({1} unid.) • {2} Zonas Vermelhas", plan.DistinctItems, plan.TotalUnits, plan.RedZones)
                 : "Nenhum item elegível";
 
-            _tabPlan.Header = string.Format("🎒 Plano de Compra para Seu Orçamento ({0})", plan.Items.Count);
+            _tabPlan.Header = string.Format("Plano de Compra Otimizado ({0})", plan.Items.Count);
 
             _planRows.Clear();
             for (int i = 0; i < plan.Items.Count; i++)
             {
                 _planRows.Add(new PlanRowViewModel(plan.Items[i], _services.Icons));
             }
+            UpdateBoughtProgress();
 
             if (plan.Items.Count == 0)
             {
                 _planGrid.Visibility = Visibility.Collapsed;
                 _lblPlanEmpty.Visibility = Visibility.Visible;
-                _lblPlanIntro.Text = "Nenhum item atendeu simultaneamente aos filtros e validações de segurança.";
+                _lblPlanIntro.Text = "Nenhum item atendeu simultaneamente aos filtros atuais.";
             }
             else
             {
                 _planGrid.Visibility = Visibility.Visible;
                 _lblPlanEmpty.Visibility = Visibility.Collapsed;
                 _lblPlanIntro.Text = string.Format(FormatHelpers.PtBr,
-                    "Alocando {0:N0} de {1:N0} prata saindo de {2}: compre as quantidades sugeridas abaixo e venda em Caerleon. (Duplo clique em qualquer item para abrir o Simulador)",
+                    "Alocando {0:N0} de {1:N0} prata saindo de {2}. Duplo clique em um item abre o Simulador.",
                     plan.TotalInvested, budget, plan.City);
             }
         }
@@ -1115,12 +1095,12 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
                 Border card = new Border
                 {
-                    Width = 192,
-                    Margin = new Thickness(0, 0, 8, 6),
-                    Padding = new Thickness(10, 7, 10, 7),
-                    CornerRadius = new CornerRadius(7),
+                    Width = 186,
+                    Margin = new Thickness(0, 0, 8, 4),
+                    Padding = new Thickness(10, 6, 10, 6),
+                    CornerRadius = new CornerRadius(6),
                     Cursor = Cursors.Hand,
-                    Background = selected ? UiTheme.BrushHex("#282416") : UiTheme.BgCardBrush,
+                    Background = selected ? UiTheme.BrushHex("#242014") : UiTheme.BgCardBrush,
                     BorderBrush = selected ? UiTheme.GoldBrush : UiTheme.BorderBrush,
                     BorderThickness = new Thickness(selected ? 1.5 : 1)
                 };
@@ -1131,13 +1111,13 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 {
                     Text = cityPlan.City,
                     FontWeight = FontWeights.Bold,
-                    FontSize = 12.5,
+                    FontSize = 12,
                     Foreground = selected ? UiTheme.GoldBrush : Brushes.White
                 });
                 head.Children.Add(new TextBlock
                 {
                     Text = cityPlan.RedZones + " ZV",
-                    FontSize = 10.5,
+                    FontSize = 10,
                     Foreground = UiTheme.RedBrush,
                     HorizontalAlignment = HorizontalAlignment.Right
                 });
@@ -1147,15 +1127,15 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 {
                     Text = "+" + cityPlan.ExpectedNetProfit.ToString("N0", FormatHelpers.PtBr) + " prata",
                     FontWeight = FontWeights.Bold,
-                    FontSize = 13.5,
+                    FontSize = 13,
                     Foreground = UiTheme.GreenBrush,
-                    Margin = new Thickness(0, 2, 0, 1)
+                    Margin = new Thickness(0, 2, 0, 0)
                 });
 
                 sp.Children.Add(new TextBlock
                 {
                     Text = string.Format(FormatHelpers.PtBr, "{0} itens • +{1:0.0}% ROI", cityPlan.DistinctItems, cityPlan.PortfolioRoiPercent),
-                    FontSize = 11,
+                    FontSize = 10.5,
                     Foreground = UiTheme.TextMutedBrush
                 });
 
@@ -1177,48 +1157,39 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             _allRows.Clear();
             if (_lastResponse == null || _lastResponse.Opportunities == null)
             {
-                _tabAll.Header = "📊 Todas as Oportunidades Encontradas (0)";
+                _tabAll.Header = "Todas as Oportunidades (0)";
                 return;
             }
 
             string q = (_txtSearch.Text ?? "").Trim().ToLowerInvariant();
-            bool hideSusp = _chkHideSuspicious.IsChecked == true;
-            string sortKey = GetComboVal(_cmbSort);
+            string mode = GetComboVal(_cmbQuickFilter);
 
-            IEnumerable<OpportunityResult> filtered = _lastResponse.Opportunities.Where(o =>
+            List<OpportunityResult> filtered = _lastResponse.Opportunities.Where(o =>
             {
-                if (hideSusp && o.IsSuspicious) return false;
+                if (mode != "all_raw" && o.IsSuspicious) return false;
+                if (mode == "instant_only" && !string.Equals(o.SellMethod, "instant", StringComparison.OrdinalIgnoreCase)) return false;
+                if (mode == "high_conf" && !string.Equals(o.Confidence, "high", StringComparison.OrdinalIgnoreCase)) return false;
+
                 if (string.IsNullOrEmpty(q)) return true;
                 return o.NamePt.ToLowerInvariant().Contains(q) ||
                        o.NameEn.ToLowerInvariant().Contains(q) ||
                        o.ItemId.ToLowerInvariant().Contains(q) ||
                        o.OriginCity.ToLowerInvariant().Contains(q) ||
                        o.CategoryLabel.ToLowerInvariant().Contains(q);
-            });
+            }).ToList();
 
-            List<OpportunityResult> sorted;
-            switch (sortKey)
+            for (int i = 0; i < filtered.Count; i++)
             {
-                case "profit": sorted = filtered.OrderByDescending(o => o.UnitNetProfit).ToList(); break;
-                case "roi": sorted = filtered.OrderByDescending(o => o.RoiPercent).ToList(); break;
-                case "volume": sorted = filtered.OrderByDescending(o => o.AvgDailyVolume).ToList(); break;
-                case "cost_asc": sorted = filtered.OrderBy(o => o.UnitBuyCost).ToList(); break;
-                case "fresh": sorted = filtered.OrderBy(o => Math.Max(o.BuyAgeMinutes, o.SellAgeMinutes)).ToList(); break;
-                default: sorted = filtered.OrderBy(o => o.IsSuspicious ? 1 : 0).ThenByDescending(o => o.Score).ToList(); break;
+                _allRows.Add(new OpportunityRowViewModel(filtered[i], _services.Icons));
             }
-
-            for (int i = 0; i < sorted.Count; i++)
-            {
-                _allRows.Add(new OpportunityRowViewModel(sorted[i], _services.Icons));
-            }
-            _tabAll.Header = string.Format("📊 Todas as Oportunidades Encontradas ({0})", sorted.Count);
+            _tabAll.Header = string.Format("Todas as Oportunidades ({0})", filtered.Count);
         }
 
         private void CopyFullShoppingPlan()
         {
             if (_activeCityPlan == null || _activeCityPlan.Items.Count == 0)
             {
-                _services.ShowToast("Plano de compra está vazio.");
+                _services.ShowToast("Plano de compra vazio.");
                 return;
             }
 
@@ -1238,7 +1209,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             }
 
             FormatHelpers.SafeSetClipboard(sb.ToString());
-            _services.ShowToast("✅ Lista completa de compras copiada para a área de transferência!");
+            _services.ShowToast("Lista de compras copiada para a área de transferência.");
         }
 
         private void ExportCsvDialog()
@@ -1274,7 +1245,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                     sb.AppendLine();
                 }
                 File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
-                _services.ShowToast("✅ CSV salvo em: " + Path.GetFileName(dlg.FileName));
+                _services.ShowToast("CSV salvo: " + Path.GetFileName(dlg.FileName));
             }
         }
 
@@ -1365,12 +1336,12 @@ namespace AOToolbox.Modules.CaerleonAdvisor
         {
             if (_chkPremium.IsChecked == true)
             {
-                _lblTaxHint.Text = "Imposto de venda reduzido pela metade: 4%";
+                _lblTaxHint.Text = "Imposto de venda reduzido: 4%";
                 _lblTaxHint.Foreground = UiTheme.GreenBrush;
             }
             else
             {
-                _lblTaxHint.Text = "Sem Premium — Imposto de venda padrão: 8%";
+                _lblTaxHint.Text = "Sem Premium — Imposto padrão: 8%";
                 _lblTaxHint.Foreground = UiTheme.WarnBrush;
             }
         }
@@ -1390,28 +1361,8 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(11, 10, 11, 10),
-                Margin = new Thickness(0, 0, 0, 10)
+                Margin = new Thickness(0, 0, 0, 9)
             };
-        }
-
-        private static Border BuildKpiCard(string title, out TextBlock valueLbl, out TextBlock subLbl, Brush valueBrush, bool highlightGreen)
-        {
-            Border b = new Border
-            {
-                Background = highlightGreen ? UiTheme.BrushHex("#132622") : UiTheme.BgPanelBrush,
-                BorderBrush = highlightGreen ? UiTheme.BrushHex("#28664B") : UiTheme.BorderBrush,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(14, 11, 14, 11)
-            };
-            StackPanel sp = new StackPanel();
-            sp.Children.Add(new TextBlock { Text = title, FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = UiTheme.TextMutedBrush });
-            valueLbl = new TextBlock { Text = "—", FontSize = 18.5, FontWeight = FontWeights.Bold, Foreground = valueBrush, Margin = new Thickness(0, 3, 0, 2) };
-            subLbl = new TextBlock { Text = "Aguardando análise...", FontSize = 11, Foreground = UiTheme.TextMutedBrush };
-            sp.Children.Add(valueLbl);
-            sp.Children.Add(subLbl);
-            b.Child = sp;
-            return b;
         }
 
         private static TextBlock CreateLabel(string text, double topMargin = 0)
@@ -1457,11 +1408,6 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                     return;
                 }
             }
-        }
-
-        private static DataTemplate ParseTemplate(string xaml)
-        {
-            return (DataTemplate)XamlReader.Parse(xaml);
         }
     }
 }

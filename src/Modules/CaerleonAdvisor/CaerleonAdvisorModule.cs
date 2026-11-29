@@ -10,9 +10,9 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
         public string Id { get { return "caerleon-advisor"; } }
         public string Title { get { return "Caerleon Advisor"; } }
-        public string IconGlyph { get { return "⚔️"; } }
+        public string IconGlyph { get { return "⚔"; } }
         public string Subtitle { get { return "Arbitragem de Mercado Negro & Caerleon com Alocação de Orçamento (Americas)"; } }
-        public string Version { get { return "1.0.0"; } }
+        public string Version { get { return AppVersion.Version; } }
 
         public FrameworkElement CreateView(AppServices services)
         {
@@ -24,12 +24,19 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             return _view;
         }
 
+        public void RefreshModuleData(bool forceLive)
+        {
+            if (_view != null) _view.TriggerScan(forceLive);
+        }
+
+        public void FocusSearchBox()
+        {
+            if (_view != null) _view.FocusSearch();
+        }
+
         public void OnClosing()
         {
-            if (_view != null)
-            {
-                _view.SaveCurrentSettings();
-            }
+            if (_view != null) _view.SaveCurrentSettings();
         }
     }
 }

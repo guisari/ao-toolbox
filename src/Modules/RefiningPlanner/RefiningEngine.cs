@@ -56,15 +56,17 @@ namespace AOToolbox.Modules.RefiningPlanner
 
     public class RefiningRecipe
     {
-        public string ResourceKey { get; set; }       // WOOD, ORE, HIDE, FIBER, ROCK
+        public string ResourceKey { get; set; }
         public string ResourceGroupLabel { get; set; }
         public string BonusCity { get; set; }
         public int Tier { get; set; }
         public int Enchant { get; set; }
         public string OutputId { get; set; }
         public string OutputNamePt { get; set; }
+        public string SearchOutputPt { get; set; }
         public string RawId { get; set; }
         public string RawNamePt { get; set; }
+        public string SearchRawPt { get; set; }
         public int RawQty { get; set; }
         public string LowerRefinedId { get; set; }
         public string LowerRefinedNamePt { get; set; }
@@ -422,8 +424,10 @@ namespace AOToolbox.Modules.RefiningPlanner
                             Enchant = ench,
                             OutputId = outId,
                             OutputNamePt = string.Format("{0} [{1}.{2}]", refPt, tier, ench),
+                            SearchOutputPt = refPt,
                             RawId = rawId,
                             RawNamePt = string.Format("{0} {1}.{2}", rawPt, tier, ench),
+                            SearchRawPt = rawPt,
                             RawQty = rawCountsByTier[tier],
                             LowerRefinedId = lowerId,
                             LowerRefinedNamePt = string.Format("{0} [{1}.{2}]", refPt, tier - 1, lowerEnch),

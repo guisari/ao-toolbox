@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -9,8 +11,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Markup;
 using System.Windows.Media;
+using Microsoft.Win32;
 using AOToolbox.Core;
 
 namespace AOToolbox.Modules.CraftingPlanner
@@ -27,6 +29,11 @@ namespace AOToolbox.Modules.CraftingPlanner
         private readonly AppServices _services;
         private readonly CraftingEngine _engine;
         private readonly string _moduleId;
+
+        private ColumnDefinition _sidebarCol;
+        private Border _sidebarBorder;
+        private Button _btnToggleSidebar;
+        private bool _sidebarVisible = true;
 
         private TextBox _txtBudget;
         private CheckBox _chkPremium;
@@ -93,6 +100,17 @@ namespace AOToolbox.Modules.CraftingPlanner
             };
         }
 
+        public void TriggerScan(bool forceLive)
+        {
+            var unused = RunScanAsync(forceLive);
+        }
+
+        public void FocusSearch()
+        {
+            if (_subTabs != null && _tabRanking != null) _subTabs.SelectedItem = _tabRanking;
+            if (_txtSearch != null) _txtSearch.Focus();
+        }
+
         public void SaveCurrentSettings()
         {
             _services.Settings.Save(_moduleId, ReadSettings());
@@ -101,12 +119,13 @@ namespace AOToolbox.Modules.CraftingPlanner
         private void BuildLayout()
         {
             Grid root = new Grid { Background = UiTheme.BgDarkBrush };
-            root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(346) });
+            _sidebarCol = new ColumnDefinition { Width = new GridLength(332) };
+            root.ColumnDefinitions.Add(_sidebarCol);
             root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            Border sidebar = BuildSidebar();
-            Grid.SetColumn(sidebar, 0);
-            root.Children.Add(sidebar);
+            _sidebarBorder = BuildSidebar();
+            Grid.SetColumn(_sidebarBorder, 0);
+            root.Children.Add(_sidebarBorder);
 
             Grid main = BuildRightMain();
             Grid.SetColumn(main, 1);
@@ -131,14 +150,14 @@ namespace AOToolbox.Modules.CraftingPlanner
             ScrollViewer sv = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Padding = new Thickness(14, 12, 14, 12)
+                Padding = new Thickness(12, 12, 12, 12)
             };
             StackPanel form = new StackPanel();
 
             // 1. Budget & Premium
             Border c1 = CreateCard();
             StackPanel s1 = new StackPanel();
-            s1.Children.Add(CreateLabel("💰 Orçamento para Crafting (Prata)"));
+            s1.Children.Add(CreateLabel("Orçamento para Crafting (Prata)"));
             _txtBudget = new TextBox
             {
                 Text = "2.500.000",
@@ -147,6 +166,7 @@ namespace AOToolbox.Modules.CraftingPlanner
                 Foreground = UiTheme.GoldBrush
             };
             _txtBudget.LostFocus += (s, e) => _txtBudget.Text = FormatHelpers.ParseLongDigits(_txtBudget.Text, 2500000L).ToString("N0", FormatHelpers.PtBr);
+            _txtBudget.KeyDown += async (s, e) => { if (e.Key == Key.Enter) await RunScanAsync(false); };
             s1.Children.Add(_txtBudget);
 
             WrapPanel pWrap = new WrapPanel { Margin = new Thickness(0, 7, 0, 6) };
@@ -155,7 +175,7 @@ namespace AOToolbox.Modules.CraftingPlanner
             for (int i = 0; i < pVals.Length; i++)
             {
                 long v = pVals[i];
-                Button pb = new Button { Content = pLbls[i], Style = (Style)Resources["MiniButton"], Margin = new Thickness(0, 0, 5, 4), Padding = new Thickness(7, 3, 7, 3) };
+                Button pb = new Button { Content = pLbls[i], Style = (Style)Resources["MiniButton"], Margin = new Thickness(0, 0, 4, 4) };
                 pb.Click += async (s, e) =>
                 {
                     _txtBudget.Text = v.ToString("N0", FormatHelpers.PtBr);
@@ -165,24 +185,24 @@ namespace AOToolbox.Modules.CraftingPlanner
             }
             s1.Children.Add(pWrap);
 
-            _chkPremium = new CheckBox { Content = "👑 Conta com Premium Ativo (Imposto 4%)", IsChecked = true, FontWeight = FontWeights.SemiBold };
+            _chkPremium = new CheckBox { Content = "Conta com Premium Ativo (Imposto 4%)", IsChecked = true, FontWeight = FontWeights.SemiBold };
             s1.Children.Add(_chkPremium);
             c1.Child = s1;
             form.Children.Add(c1);
 
-            // 2. Focus & Mastery
+            // 2. Focus & Strategy
             Border c2 = CreateCard();
             StackPanel s2 = new StackPanel();
             _chkUseFocus = new CheckBox
             {
-                Content = "🔥 Usar Foco no Craft (RRR sobe p/ 47,9%)",
+                Content = "Usar Foco no Craft (RRR sobe p/ 47,9%)",
                 IsChecked = false,
                 FontWeight = FontWeights.Bold,
                 Foreground = UiTheme.GoldBrush
             };
             s2.Children.Add(_chkUseFocus);
 
-            Grid fGrid = new Grid { Margin = new Thickness(0, 7, 0, 0) };
+            Grid fGrid = new Grid { Margin = new Thickness(0, 7, 0, 8) };
             fGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             fGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
             fGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -206,30 +226,25 @@ namespace AOToolbox.Modules.CraftingPlanner
             _txtSpec = new TextBox { Text = "50" };
             colS.Children.Add(_txtSpec);
             Grid.SetColumn(colS, 4); fGrid.Children.Add(colS);
-
             s2.Children.Add(fGrid);
-            c2.Child = s2;
-            form.Children.Add(c2);
 
-            // 3. Markets, Station & Hideout RRR
-            Border c3 = CreateCard();
-            StackPanel s3 = new StackPanel();
-            s3.Children.Add(CreateLabel("🎯 Mercado de Venda, Estação e RRR"));
-
-            s3.Children.Add(CreateSubLabel("Onde Vender os Equipamentos Fabricados:"));
+            s2.Children.Add(CreateSubLabel("Onde Vender os Itens Fabricados:"));
             _cmbSellTarget = CreateCombo(new CraftComboOpt[]
             {
                 new CraftComboOpt { Value = "all_markets", Label = "Melhor Mercado (Reais + Mercado Negro)" },
                 new CraftComboOpt { Value = "black_market", Label = "Apenas Mercado Negro (Caerleon NPC)" },
                 new CraftComboOpt { Value = "royals_only", Label = "Apenas Cidades Reais (Zero Risco ZV)" }
             }, 0);
-            _cmbSellTarget.Margin = new Thickness(0, 0, 0, 7);
-            s3.Children.Add(_cmbSellTarget);
+            s2.Children.Add(_cmbSellTarget);
+            c2.Child = s2;
+            form.Children.Add(c2);
 
-            s3.Children.Add(CreateSubLabel("Onde Comprar Tábuas / Barras / Couros / Tecidos:"));
+            // 3. Collapsible: Logistics, Station Fee & Hideout RRR
+            StackPanel s3 = new StackPanel();
+            s3.Children.Add(CreateSubLabel("Onde Comprar Materiais / Ingredientes:"));
             _cmbBuyMatsMode = CreateCombo(new CraftComboOpt[]
             {
-                new CraftComboOpt { Value = "cheapest_royal", Label = "Cidade Real Mais Barata" },
+                new CraftComboOpt { Value = "cheapest_royal", Label = "Cidade Mais Barata" },
                 new CraftComboOpt { Value = "craft_city", Label = "Na Própria Cidade de Craft" }
             }, 0);
             _cmbBuyMatsMode.Margin = new Thickness(0, 0, 0, 7);
@@ -261,7 +276,7 @@ namespace AOToolbox.Modules.CraftingPlanner
 
             StackPanel st3 = new StackPanel();
             st3.Children.Add(CreateSubLabel("HO RRR% (0=Auto)"));
-            _txtCustomRrr = new TextBox { Text = "0", ToolTip = "Deixe 0 para usar a Cidade Bônus Oficial (24,8% / 47,9%), ou digite o RRR do seu Hideout na Zona Preta (ex: 38.5)" };
+            _txtCustomRrr = new TextBox { Text = "0", ToolTip = "Deixe 0 para Cidade Bônus Oficial (24,8% / 47,9%), ou digite o RRR do seu Hideout" };
             st3.Children.Add(_txtCustomRrr);
             Grid.SetColumn(st3, 4); stGrid.Children.Add(st3);
             s3.Children.Add(stGrid);
@@ -292,14 +307,14 @@ namespace AOToolbox.Modules.CraftingPlanner
             Grid.SetColumn(soCol, 2); ordGrid.Children.Add(soCol);
             s3.Children.Add(ordGrid);
 
-            c3.Child = s3;
-            form.Children.Add(c3);
+            form.Children.Add(UiControls.CreateFilterExpander(
+                "Estação, Hideout e Ordens",
+                "Taxa por nutrição, bônus diário e RRR customizado",
+                s3,
+                false));
 
-            // 4. Equipment Groups, Tiers, Enchantments
-            Border c4 = CreateCard();
+            // 4. Collapsible: Groups, Tiers, Enchantments
             StackPanel s4 = new StackPanel();
-            s4.Children.Add(CreateLabel("⚔️ Árvores de Crafting, Tiers e Encant."));
-
             string[][] grps = new string[][]
             {
                 new string[] { "plate", "Armaduras Placa" },
@@ -308,12 +323,13 @@ namespace AOToolbox.Modules.CraftingPlanner
                 new string[] { "warrior", "Armas Guerreiro" },
                 new string[] { "hunter", "Armas Caçador" },
                 new string[] { "mage", "Armas Mago" },
-                new string[] { "bags_capes_off", "Bolsas/Capas/Off" }
+                new string[] { "bags_capes_off", "Bolsas/Capas/Off" },
+                new string[] { "consumables", "Culinária/Alquimia" }
             };
-            WrapPanel gWrap = new WrapPanel { Margin = new Thickness(0, 2, 0, 8) };
+            WrapPanel gWrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
             for (int i = 0; i < grps.Length; i++)
             {
-                CheckBox cb = new CheckBox { Content = grps[i][1], IsChecked = true, Width = 142, Margin = new Thickness(0, 2, 4, 2) };
+                CheckBox cb = new CheckBox { Content = grps[i][1], IsChecked = true, Width = 136, Margin = new Thickness(0, 2, 4, 2) };
                 _grpChecks[grps[i][0]] = cb;
                 gWrap.Children.Add(cb);
             }
@@ -339,8 +355,11 @@ namespace AOToolbox.Modules.CraftingPlanner
             }
             s4.Children.Add(eWrap);
 
-            c4.Child = s4;
-            form.Children.Add(c4);
+            form.Children.Add(UiControls.CreateFilterExpander(
+                "Árvores, Consumíveis e Tiers",
+                "Equipamentos, Culinária (Caerleon) e Alquimia (Brecilien)",
+                s4,
+                false));
 
             sv.Content = form;
             Grid.SetRow(sv, 0);
@@ -348,15 +367,15 @@ namespace AOToolbox.Modules.CraftingPlanner
 
             Border bottom = new Border
             {
-                Padding = new Thickness(14, 12, 14, 14),
-                Background = UiTheme.BrushHex("#111620"),
+                Padding = new Thickness(12, 10, 12, 12),
+                Background = UiTheme.BrushHex("#0E131C"),
                 BorderBrush = UiTheme.BorderBrush,
                 BorderThickness = new Thickness(0, 1, 0, 0)
             };
             StackPanel btns = new StackPanel();
-            _btnCalculate = new Button { Content = "🔨 ANALISAR CRAFTS LUCRATIVOS", Style = (Style)Resources["PrimaryButton"], Margin = new Thickness(0, 0, 0, 7) };
+            _btnCalculate = new Button { Content = "Analisar Crafts Lucrativos", Style = (Style)Resources["PrimaryButton"], Margin = new Thickness(0, 0, 0, 6) };
             _btnCalculate.Click += async (s, e) => await RunScanAsync(false);
-            _btnForce = new Button { Content = "⚡ Atualizar Preços ao Vivo", Style = (Style)Resources["SecondaryButton"] };
+            _btnForce = new Button { Content = "Atualizar Preços ao Vivo (F5)", Style = (Style)Resources["SecondaryButton"] };
             _btnForce.Click += async (s, e) => await RunScanAsync(true);
             btns.Children.Add(_btnCalculate);
             btns.Children.Add(_btnForce);
@@ -376,19 +395,38 @@ namespace AOToolbox.Modules.CraftingPlanner
             right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
+            DockPanel metaBar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            _btnToggleSidebar = new Button
+            {
+                Content = "◀ Ocultar Filtros",
+                Style = (Style)Resources["MiniButton"],
+                Padding = new Thickness(8, 3, 8, 3),
+                Margin = new Thickness(0, 0, 10, 0)
+            };
+            _btnToggleSidebar.Click += (s, e) =>
+            {
+                _sidebarVisible = !_sidebarVisible;
+                _sidebarBorder.Visibility = _sidebarVisible ? Visibility.Visible : Visibility.Collapsed;
+                _sidebarCol.Width = _sidebarVisible ? new GridLength(332) : new GridLength(0);
+                _btnToggleSidebar.Content = _sidebarVisible ? "◀ Ocultar Filtros" : "▶ Mostrar Filtros";
+            };
+            DockPanel.SetDock(_btnToggleSidebar, Dock.Left);
+            metaBar.Children.Add(_btnToggleSidebar);
+
             _lblStatus = new TextBlock
             {
-                Text = "Pronto para comparar custos de materiais refinados contra preços de venda nas Cidades Reais e Mercado Negro.",
-                FontSize = 12,
+                Text = "Equipamentos, Culinária e Alquimia • Clique em qualquer coluna da tabela para ordenar (A–Z / Z–A).",
+                FontSize = 11.5,
                 Foreground = UiTheme.TextMutedBrush,
-                Margin = new Thickness(0, 0, 0, 8)
+                VerticalAlignment = VerticalAlignment.Center
             };
-            Grid.SetRow(_lblStatus, 0);
-            right.Children.Add(_lblStatus);
+            metaBar.Children.Add(_lblStatus);
+            Grid.SetRow(metaBar, 0);
+            right.Children.Add(metaBar);
 
             _progress = new ProgressBar
             {
-                Height = 4,
+                Height = 3,
                 IsIndeterminate = true,
                 Foreground = UiTheme.GoldBrush,
                 Background = UiTheme.BgInputBrush,
@@ -399,16 +437,16 @@ namespace AOToolbox.Modules.CraftingPlanner
             Grid.SetRow(_progress, 1);
             right.Children.Add(_progress);
 
-            Grid kpis = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            Grid kpis = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             for (int c = 0; c < 4; c++)
             {
                 kpis.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 if (c < 3) kpis.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
             }
-            Border k1 = BuildKpi("MELHOR ITEM P/ CRAFTAR", out _kpiBestItem, out _kpiBestSub, UiTheme.GoldBrush, false);
-            Border k2 = BuildKpi("LUCRO LÍQUIDO DO LOTE", out _kpiBatchProfit, out _kpiBatchSub, UiTheme.GreenBrush, true);
-            Border k3 = BuildKpi("EFICIÊNCIA DE FOCO", out _kpiSilverPerFocus, out _kpiFocusSub, Brushes.White, false);
-            Border k4 = BuildKpi("TAXA DE RETORNO (RRR)", out _kpiRrr, out _kpiRrrSub, UiTheme.BlueBrush, false);
+            Border k1 = UiControls.CreateKpiCard("MELHOR ITEM P/ CRAFTAR", out _kpiBestItem, out _kpiBestSub, UiTheme.GoldBrush, false);
+            Border k2 = UiControls.CreateKpiCard("LUCRO LÍQUIDO DO LOTE", out _kpiBatchProfit, out _kpiBatchSub, UiTheme.GreenBrush, true);
+            Border k3 = UiControls.CreateKpiCard("EFICIÊNCIA DE FOCO", out _kpiSilverPerFocus, out _kpiFocusSub, Brushes.White, false);
+            Border k4 = UiControls.CreateKpiCard("TAXA DE RETORNO (RRR)", out _kpiRrr, out _kpiRrrSub, UiTheme.BlueBrush, false);
             Grid.SetColumn(k1, 0); kpis.Children.Add(k1);
             Grid.SetColumn(k2, 2); kpis.Children.Add(k2);
             Grid.SetColumn(k3, 4); kpis.Children.Add(k3);
@@ -419,29 +457,52 @@ namespace AOToolbox.Modules.CraftingPlanner
             _subTabs = new TabControl();
 
             // Tab 1: Ranking
-            _tabRanking = new TabItem { Header = "🔨 Ranking de Crafting (0)" };
+            _tabRanking = new TabItem { Header = "Ranking de Crafting (0)" };
             Grid rGrid = new Grid { Margin = new Thickness(10) };
             rGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             rGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-            DockPanel bar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            Grid toolbar = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            Border searchBox = UiControls.CreateSearchBox("Buscar item, categoria ou cidade (ex: Montante, Guisado, Brecilien)...", out _txtSearch);
+            _txtSearch.TextChanged += (s, e) => RefreshGrid();
+            searchBox.Margin = new Thickness(0, 0, 8, 0);
+            Grid.SetColumn(searchBox, 0);
+            toolbar.Children.Add(searchBox);
+
+            StackPanel azBtns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 10, 0) };
+            Button bAz = new Button { Content = "A→Z", Style = (Style)Resources["MiniButton"], Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 0, 4, 0) };
+            bAz.Click += (s, e) => UiControls.ApplyColumnSort(_grid, "ItemTitle", ListSortDirection.Ascending);
+            Button bZa = new Button { Content = "Z→A", Style = (Style)Resources["MiniButton"], Padding = new Thickness(8, 5, 8, 5) };
+            bZa.Click += (s, e) => UiControls.ApplyColumnSort(_grid, "ItemTitle", ListSortDirection.Descending);
+            azBtns.Children.Add(bAz);
+            azBtns.Children.Add(bZa);
+            Grid.SetColumn(azBtns, 1);
+            toolbar.Children.Add(azBtns);
+
             _chkOnlyProfitable = new CheckBox
             {
-                Content = "Apenas crafts lucrativos",
+                Content = "Só lucrativos",
                 IsChecked = true,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(12, 0, 0, 0)
+                Margin = new Thickness(0, 0, 10, 0)
             };
             _chkOnlyProfitable.Checked += (s, e) => RefreshGrid();
             _chkOnlyProfitable.Unchecked += (s, e) => RefreshGrid();
-            DockPanel.SetDock(_chkOnlyProfitable, Dock.Right);
-            bar.Children.Add(_chkOnlyProfitable);
+            Grid.SetColumn(_chkOnlyProfitable, 2);
+            toolbar.Children.Add(_chkOnlyProfitable);
 
-            _txtSearch = new TextBox { ToolTip = "Buscar por item, material ou cidade bônus (ex: Montante, Bolsa, Martlock)" };
-            _txtSearch.TextChanged += (s, e) => RefreshGrid();
-            bar.Children.Add(_txtSearch);
-            Grid.SetRow(bar, 0);
-            rGrid.Children.Add(bar);
+            Button btnCsv = new Button { Content = "Exportar CSV", Style = (Style)Resources["SecondaryButton"] };
+            btnCsv.Click += (s, e) => ExportCsv();
+            Grid.SetColumn(btnCsv, 3);
+            toolbar.Children.Add(btnCsv);
+
+            Grid.SetRow(toolbar, 0);
+            rGrid.Children.Add(toolbar);
 
             _grid = BuildGrid();
             Grid.SetRow(_grid, 1);
@@ -450,11 +511,11 @@ namespace AOToolbox.Modules.CraftingPlanner
             _subTabs.Items.Add(_tabRanking);
 
             // Tab 2: Batch Recipe Calculator & City Bonus Guide
-            _tabBatch = new TabItem { Header = "📐 Lista de Materiais do Lote & Bônus por Cidade" };
+            _tabBatch = new TabItem { Header = "Calculadora de Materiais & Guia de Cidades" };
             ScrollViewer sv = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Padding = new Thickness(16)
+                Padding = new Thickness(14)
             };
             _batchPanel = new StackPanel();
             RenderBatchCalculator(null);
@@ -481,7 +542,7 @@ namespace AOToolbox.Modules.CraftingPlanner
                 if (Equals(btn.Tag, "CopyPt"))
                 {
                     FormatHelpers.SafeSetClipboard(row.Recipe.SearchNamePt);
-                    _services.ShowToast("✅ Copiado: \"" + row.Recipe.SearchNamePt + "\"");
+                    _services.ShowToast("Copiado: \"" + row.Recipe.SearchNamePt + "\"");
                 }
                 else if (Equals(btn.Tag, "PlanBatch"))
                 {
@@ -499,108 +560,78 @@ namespace AOToolbox.Modules.CraftingPlanner
                 }
             };
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "EQUIPAMENTO & CIDADE BÔNUS (+15%)",
-                Width = new DataGridLength(1.85, DataGridLengthUnitType.Star),
-                CellTemplate = (DataTemplate)XamlReader.Parse(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel Orientation='Horizontal'>
-                            <Border Width='40' Height='40' CornerRadius='6' Background='#0D1117' BorderBrush='#2B364B' BorderThickness='1' Margin='0,0,9,0'>
-                                <Image Source='{Binding Icon.Source}' Width='36' Height='36'/>
-                            </Border>
-                            <StackPanel VerticalAlignment='Center'>
-                                <TextBlock Text='{Binding ItemTitle}' FontWeight='Bold' FontSize='12.5' Foreground='White'/>
-                                <StackPanel Orientation='Horizontal' Margin='0,2,0,0'>
-                                    <TextBlock Text='{Binding CraftCitySub}' FontSize='11' Foreground='#F0B429' VerticalAlignment='Center' Margin='0,0,7,0'/>
-                                    <Button Content='Copiar PT' Tag='CopyPt' Style='{DynamicResource MiniButton}'/>
-                                </StackPanel>
+            dg.Columns.Add(UiControls.CreateColumn("ITEM FABRICADO", "ItemTitle", new DataGridLength(1.85, DataGridLengthUnitType.Star), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel Orientation='Horizontal'>
+                        <Border Width='38' Height='38' CornerRadius='6' Background='#0B0F15' BorderBrush='#243044' BorderThickness='1' Margin='0,0,9,0'>
+                            <Image Source='{Binding Icon.Source}' Width='34' Height='34'/>
+                        </Border>
+                        <StackPanel VerticalAlignment='Center'>
+                            <TextBlock Text='{Binding ItemTitle}' FontWeight='SemiBold' FontSize='12.5' Foreground='White'/>
+                            <StackPanel Orientation='Horizontal' Margin='0,2,0,0'>
+                                <TextBlock Text='{Binding GroupLabel}' FontSize='10.5' Foreground='#8B9BB4' VerticalAlignment='Center' Margin='0,0,7,0'/>
+                                <Button Content='Copiar PT' Tag='CopyPt' Style='{DynamicResource MiniButton}'/>
                             </StackPanel>
                         </StackPanel>
-                    </DataTemplate>")
-            });
+                    </StackPanel>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "RECEITA (COMPRA MAIS BARATA)",
-                Width = new DataGridLength(1.85, DataGridLengthUnitType.Star),
-                CellTemplate = (DataTemplate)XamlReader.Parse(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <TextBlock Text='{Binding MaterialsSummary}' FontSize='11.5' Foreground='#CBD5E1' TextWrapping='Wrap'/>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("CRAFTAR EM", "CraftCity", new DataGridLength(112), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel>
+                        <TextBlock Text='{Binding CraftCity}' FontWeight='SemiBold' FontSize='12' Foreground='#F0B429'/>
+                        <TextBlock Text='{Binding RrrPercent, StringFormat=RRR {0:0.0}%}' FontSize='10.5' Foreground='#8B9BB4'/>
+                    </StackPanel>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "CUSTO LÍQ. CRAFT",
-                Width = new DataGridLength(120),
-                CellTemplate = (DataTemplate)XamlReader.Parse(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel>
-                            <TextBlock Text='{Binding TotalCostText}' FontWeight='SemiBold' FontSize='12.5' Foreground='White'/>
-                            <TextBlock Text='{Binding FeeSubText}' FontSize='10.5' Foreground='#94A3B8'/>
-                        </StackPanel>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("MATERIAIS (COMPRA)", "MaterialsSummary", new DataGridLength(1.85, DataGridLengthUnitType.Star), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <TextBlock Text='{Binding MaterialsSummary}' FontSize='11' Foreground='#CBD5E1' TextWrapping='Wrap'/>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "MELHOR VENDA",
-                Width = new DataGridLength(1.3, DataGridLengthUnitType.Star),
-                CellTemplate = (DataTemplate)XamlReader.Parse(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel>
-                            <TextBlock Text='{Binding SellMainText}' FontWeight='SemiBold' FontSize='12.5' Foreground='#F1F5F9'/>
-                            <TextBlock Text='{Binding SellSubText}' FontSize='11' Foreground='#94A3B8'/>
-                        </StackPanel>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("CUSTO LÍQ.", "TotalCraftCost", new DataGridLength(105), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel>
+                        <TextBlock Text='{Binding TotalCostText}' FontWeight='SemiBold' FontSize='12.5' Foreground='White'/>
+                        <TextBlock Text='{Binding FeeSubText}' FontSize='10' Foreground='#8B9BB4'/>
+                    </StackPanel>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "LUCRO / ITEM",
-                Width = new DataGridLength(108),
-                CellTemplate = (DataTemplate)XamlReader.Parse(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel>
-                            <TextBlock Text='{Binding UnitProfitText}' FontWeight='Bold' FontSize='12.5' Foreground='#34D399'/>
-                            <TextBlock Text='{Binding RoiText}' FontSize='11' Foreground='#86EFAC'/>
-                        </StackPanel>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("MELHOR VENDA", "SellMarketDisplay", new DataGridLength(128), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel>
+                        <TextBlock Text='{Binding SellMarketDisplay}' FontWeight='SemiBold' FontSize='12' Foreground='#F1F5F9'/>
+                        <TextBlock Text='{Binding SellSubText}' FontSize='10.5' Foreground='#8B9BB4'/>
+                    </StackPanel>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "PRATA / FOCO",
-                Width = new DataGridLength(115),
-                CellTemplate = (DataTemplate)XamlReader.Parse(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <StackPanel>
-                            <TextBlock Text='{Binding FocusMainText}' FontWeight='Bold' FontSize='12' Foreground='#F0B429'/>
-                            <TextBlock Text='{Binding FocusSubText}' FontSize='10.5' Foreground='#94A3B8'/>
-                        </StackPanel>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("LUCRO / UN.", "NetProfitPerItem", new DataGridLength(102), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <TextBlock Text='{Binding UnitProfitText}' FontWeight='Bold' FontSize='12.5' Foreground='#34D399'/>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "LOTE BANCA",
-                Width = new DataGridLength(125),
-                CellTemplate = (DataTemplate)XamlReader.Parse(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <TextBlock Text='{Binding BatchSummaryText}' FontWeight='SemiBold' FontSize='12' Foreground='#60A5FA'/>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("ROI %", "RoiPercent", new DataGridLength(78), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <TextBlock Text='{Binding RoiText}' FontWeight='Bold' FontSize='12' Foreground='#86EFAC'/>
+                </DataTemplate>"));
 
-            dg.Columns.Add(new DataGridTemplateColumn
-            {
-                Header = "",
-                Width = new DataGridLength(90),
-                CellTemplate = (DataTemplate)XamlReader.Parse(@"
-                    <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
-                        <Button Content='📐 Lote' Tag='PlanBatch' Style='{DynamicResource MiniButton}' Padding='7,4'/>
-                    </DataTemplate>")
-            });
+            dg.Columns.Add(UiControls.CreateColumn("PRATA / FOCO", "SilverPerFocus", new DataGridLength(114), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <StackPanel>
+                        <TextBlock Text='{Binding FocusMainText}' FontWeight='Bold' FontSize='12' Foreground='#F0B429'/>
+                        <TextBlock Text='{Binding FocusSubText}' FontSize='10' Foreground='#8B9BB4'/>
+                    </StackPanel>
+                </DataTemplate>"));
+
+            dg.Columns.Add(UiControls.CreateColumn("LOTE BANCA", "BatchNetProfit", new DataGridLength(126), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <TextBlock Text='{Binding BatchSummaryText}' FontWeight='SemiBold' FontSize='12' Foreground='#60A5FA'/>
+                </DataTemplate>"));
+
+            dg.Columns.Add(UiControls.CreateColumn("", null, new DataGridLength(76), @"
+                <DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>
+                    <Button Content='Lote' Tag='PlanBatch' Style='{DynamicResource MiniButton}' Padding='7,4'/>
+                </DataTemplate>"));
 
             return dg;
         }
@@ -616,7 +647,7 @@ namespace AOToolbox.Modules.CraftingPlanner
             _btnCalculate.IsEnabled = false;
             _btnForce.IsEnabled = false;
             _progress.Visibility = Visibility.Visible;
-            _lblStatus.Text = "Consultando preços de materiais refinados e equipamentos no servidor Americas...";
+            _lblStatus.Text = "Consultando preços de materiais, equipamentos e consumíveis no servidor Americas...";
 
             try
             {
@@ -635,7 +666,7 @@ namespace AOToolbox.Modules.CraftingPlanner
                 UpdateKpis(cfg, top);
 
                 _lblStatus.Text = string.Format(FormatHelpers.PtBr,
-                    "{0} itens avaliados em {1:0.00}s  •  {2}",
+                    "{0} itens avaliados em {1:0.00}s  •  {2}  •  Clique em qualquer coluna para ordenar (A–Z / Z–A)",
                     res.Rows.Count, res.ElapsedMs / 1000.0, res.UsedCache ? "Cache recente (<2 min)" : "Dados ao vivo da API Americas");
             }
             finally
@@ -668,15 +699,15 @@ namespace AOToolbox.Modules.CraftingPlanner
             }
 
             _kpiBestItem.Text = top.ItemTitle;
-            _kpiBestSub.Text = string.Format(FormatHelpers.PtBr, "{0} → {1} (+{2:0.0}%)", top.CraftCity, top.SellMarket, top.RoiPercent);
+            _kpiBestSub.Text = string.Format(FormatHelpers.PtBr, "{0} → {1} (+{2:0.0}%)", top.CraftCity, top.SellMarketDisplay, top.RoiPercent);
             _kpiBatchProfit.Text = "+" + top.BatchNetProfit.ToString("N0", FormatHelpers.PtBr) + " prata";
-            _kpiBatchSub.Text = string.Format(FormatHelpers.PtBr, "Fabricando {0:N0}x (Investe {1:N0})", top.BatchQty, top.BatchInvestment);
+            _kpiBatchSub.Text = string.Format(FormatHelpers.PtBr, "Produzindo {0:N0} un. (Investe {1:N0})", top.BatchQty, top.BatchInvestment);
             _kpiSilverPerFocus.Text = cfg.UseFocus
                 ? string.Format(FormatHelpers.PtBr, "+{0:N0} prata/foco", Math.Round(top.SilverPerFocus))
                 : "Sem Foco (24,8% RRR)";
             _kpiFocusSub.Text = cfg.UseFocus
-                ? string.Format(FormatHelpers.PtBr, "{0:0} foco por item fabricado", top.FocusPerItem)
-                : "Ótimo para craft em volume p/ Black Market!";
+                ? string.Format(FormatHelpers.PtBr, "{0:0.0} foco por unidade", top.FocusPerItem)
+                : "Ideal p/ craft em massa";
         }
 
         private void RefreshGrid()
@@ -694,8 +725,8 @@ namespace AOToolbox.Modules.CraftingPlanner
                 {
                     if (!r.ItemTitle.ToLowerInvariant().Contains(q) &&
                         !r.CraftCity.ToLowerInvariant().Contains(q) &&
-                        !r.SellMarket.ToLowerInvariant().Contains(q) &&
-                        !r.Recipe.GroupLabel.ToLowerInvariant().Contains(q))
+                        !r.SellMarketDisplay.ToLowerInvariant().Contains(q) &&
+                        !r.GroupLabel.ToLowerInvariant().Contains(q))
                     {
                         continue;
                     }
@@ -703,7 +734,39 @@ namespace AOToolbox.Modules.CraftingPlanner
                 _gridRows.Add(r);
                 count++;
             }
-            _tabRanking.Header = string.Format("🔨 Ranking de Crafting ({0})", count);
+            _tabRanking.Header = string.Format("Ranking de Crafting ({0})", count);
+        }
+
+        private void ExportCsv()
+        {
+            if (_gridRows.Count == 0)
+            {
+                _services.ShowToast("Nenhum resultado para exportar.");
+                return;
+            }
+            SaveFileDialog dlg = new SaveFileDialog
+            {
+                Title = "Salvar Ranking de Crafting em CSV",
+                Filter = "Planilha CSV (*.csv)|*.csv",
+                FileName = "ao_toolbox_crafting_" + DateTime.Now.ToString("yyyyMMdd_HHmm") + ".csv"
+            };
+            if (dlg.ShowDialog(_services.OwnerWindow) == true)
+            {
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine("Item;Categoria;Cidade_Craft;RRR_Pct;Custo_Liquido_Unit;Mercado_Venda;Receita_Liquida_Unit;Lucro_Unit;ROI_Pct;Prata_Por_Foco;Lote_Qtd;Lote_Lucro");
+                for (int i = 0; i < _gridRows.Count; i++)
+                {
+                    CraftingResultRow r = _gridRows[i];
+                    sb.AppendFormat(CultureInfo.InvariantCulture,
+                        "\"{0}\";\"{1}\";{2};{3};{4};{5};{6};{7};{8};{9};{10};{11}",
+                        r.ItemTitle.Replace("\"", "\"\""), r.GroupLabel, r.CraftCity, r.RrrPercent,
+                        r.TotalCraftCost, r.SellMarketDisplay, r.NetSellRevenue, r.NetProfitPerItem,
+                        r.RoiPercent, r.SilverPerFocus, r.BatchQty, r.BatchNetProfit);
+                    sb.AppendLine();
+                }
+                File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
+                _services.ShowToast("CSV salvo: " + Path.GetFileName(dlg.FileName));
+            }
         }
 
         private void RenderBatchCalculator(CraftingResultRow row)
@@ -714,8 +777,8 @@ namespace AOToolbox.Modules.CraftingPlanner
             StackPanel gStack = new StackPanel();
             gStack.Children.Add(new TextBlock
             {
-                Text = "🗺️ Tabela Oficial de Bônus de Crafting por Cidade (+15% → 24,8% RRR sem Foco | 47,9% RRR com Foco)",
-                FontSize = 13.5,
+                Text = "Cidades com Bônus Oficial de Crafting (+15% → 24,8% RRR sem Foco | 47,9% RRR com Foco)",
+                FontSize = 13,
                 FontWeight = FontWeights.Bold,
                 Foreground = UiTheme.GoldBrush,
                 Margin = new Thickness(0, 0, 0, 6)
@@ -727,7 +790,7 @@ namespace AOToolbox.Modules.CraftingPlanner
                        "• Bridgewatch: Bestas, Adagas, Cajados Amaldiçoados, Armaduras de Placa, Sandálias de Tecido\n" +
                        "• Martlock: Machados, Bordões, Cajados de Gelo, Botas de Placa, Secundárias (Off-hands)\n" +
                        "• Thetford: Maças, Cajados da Natureza, Cajados de Fogo, Casacos de Couro, Hábitos de Tecido\n" +
-                       "• Caerleon: Luvas de Guerra, Metamorfos, Roupas/Ferramentas de Coleta, Comidas   |   • Brecilien: Bolsas, Capas, Poções",
+                       "• Caerleon: Luvas de Guerra, Metamorfos, Coleta, Culinária   •   Brecilien: Bolsas, Capas, Alquimia (Poções)",
                 FontSize = 12,
                 LineHeight = 19,
                 Foreground = UiTheme.TextMainBrush,
@@ -740,8 +803,8 @@ namespace AOToolbox.Modules.CraftingPlanner
             {
                 _batchPanel.Children.Add(new TextBlock
                 {
-                    Text = "Clique em '📐 Lote' em qualquer equipamento da aba Ranking de Crafting para calcular a lista exata de materiais do lote.",
-                    FontSize = 13,
+                    Text = "Clique em 'Lote' (ou dê duplo clique) em qualquer item da aba Ranking de Crafting para gerar a lista exata de materiais.",
+                    FontSize = 12.5,
                     Foreground = UiTheme.TextMutedBrush,
                     Margin = new Thickness(0, 12, 0, 0)
                 });
@@ -752,15 +815,16 @@ namespace AOToolbox.Modules.CraftingPlanner
             StackPanel cStack = new StackPanel();
             cStack.Children.Add(new TextBlock
             {
-                Text = "📐 Calculadora de Lote — " + row.ItemTitle,
+                Text = "Calculadora de Lote — " + row.ItemTitle,
                 FontSize = 16,
                 FontWeight = FontWeights.Bold,
                 Foreground = Brushes.White,
                 Margin = new Thickness(0, 0, 0, 4)
             });
 
-            int initQty = Math.Max(1, row.BatchQty > 0 ? row.BatchQty : 10);
-            int maxSlider = Math.Max(50, initQty * 3);
+            int step = Math.Max(1, row.Recipe.OutputPerCraft);
+            int initCrafts = Math.Max(1, (row.BatchQty > 0 ? row.BatchQty : step * 5) / step);
+            int maxCrafts = Math.Max(30, initCrafts * 3);
 
             TextBlock lblQty = new TextBlock { FontSize = 13.5, FontWeight = FontWeights.Bold, Foreground = UiTheme.GoldBrush };
             cStack.Children.Add(lblQty);
@@ -768,8 +832,8 @@ namespace AOToolbox.Modules.CraftingPlanner
             Slider slider = new Slider
             {
                 Minimum = 1,
-                Maximum = maxSlider,
-                Value = initQty,
+                Maximum = maxCrafts,
+                Value = initCrafts,
                 IsSnapToTickEnabled = true,
                 TickFrequency = 1,
                 Margin = new Thickness(0, 8, 0, 12),
@@ -779,7 +843,7 @@ namespace AOToolbox.Modules.CraftingPlanner
 
             TextBlock detailsTxt = new TextBlock
             {
-                FontSize = 13,
+                FontSize = 12.5,
                 LineHeight = 22,
                 Foreground = UiTheme.TextMainBrush,
                 TextWrapping = TextWrapping.Wrap
@@ -788,7 +852,7 @@ namespace AOToolbox.Modules.CraftingPlanner
 
             Button btnCopy = new Button
             {
-                Content = "📋 Copiar Lista de Materiais do Lote",
+                Content = "Copiar Lista de Materiais do Lote",
                 Style = (Style)Resources["SecondaryButton"],
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Margin = new Thickness(0, 12, 0, 0)
@@ -798,33 +862,35 @@ namespace AOToolbox.Modules.CraftingPlanner
             string copyPayload = "";
             Action recalc = () =>
             {
-                int q = (int)Math.Round(slider.Value);
+                int crafts = (int)Math.Round(slider.Value);
+                int totalUnitsOut = crafts * step;
                 double netFactor = 1.0 - (row.RrrPercent / 100.0);
-                int buyM1 = (int)Math.Ceiling(q * row.Recipe.Mat1Qty * netFactor);
-                int buyM2 = row.Recipe.Mat2Qty > 0 ? (int)Math.Ceiling(q * row.Recipe.Mat2Qty * netFactor) : 0;
 
-                long costM1 = buyM1 * row.Mat1UnitPrice;
-                long costM2 = buyM2 * row.Mat2UnitPrice;
-                long feeTot = q * row.StationFee;
-                long totalInv = costM1 + costM2 + feeTot;
-                long totalRev = q * row.NetSellRevenue;
-                long totalProf = totalRev - totalInv;
-
-                lblQty.Text = string.Format(FormatHelpers.PtBr, "Quantidade Final a Produzir: {0:N0}x {1} (RRR {2:0.0}%)", q, row.ItemTitle, row.RrrPercent);
+                lblQty.Text = string.Format(FormatHelpers.PtBr, "Meta: {0:N0}x {1} ({2:N0} receitas • RRR {3:0.0}%)",
+                    totalUnitsOut, row.ItemTitle, crafts, row.RrrPercent);
 
                 StringBuilder sb = new StringBuilder();
-                sb.AppendFormat(FormatHelpers.PtBr, "1️⃣ COMPRAR MATERIAL 1: {0:N0}x {1} em {2} ({3:N0} un. → {4:N0} prata)\n",
-                    buyM1, row.Recipe.Mat1Label, row.Mat1BuyCity, row.Mat1UnitPrice, costM1);
-                if (buyM2 > 0)
+                long matsTotal = 0;
+                for (int i = 0; i < row.ResolvedIngredients.Count; i++)
                 {
-                    sb.AppendFormat(FormatHelpers.PtBr, "2️⃣ COMPRAR MATERIAL 2: {0:N0}x {1} em {2} ({3:N0} un. → {4:N0} prata)\n",
-                        buyM2, row.Recipe.Mat2Label, row.Mat2BuyCity, row.Mat2UnitPrice, costM2);
+                    ResolvedIngredientBuy ri = row.ResolvedIngredients[i];
+                    int buyQty = (int)Math.Ceiling(crafts * ri.Ingredient.QtyPerCraft * netFactor);
+                    long subCost = buyQty * ri.UnitPrice;
+                    matsTotal += subCost;
+                    sb.AppendFormat(FormatHelpers.PtBr, "{0}. Comprar {1:N0}x {2} em {3} ({4:N0}/un. → {5:N0} prata)\n",
+                        i + 1, buyQty, ri.Ingredient.LabelPt, ri.BuyCity, ri.UnitPrice, subCost);
                 }
-                sb.AppendFormat(FormatHelpers.PtBr, "🔨 FABRICAR EM {0}: Taxa estimada na estação: {1:N0} prata  |  Foco total: {2:N0}\n",
-                    row.CraftCity.ToUpperInvariant(), feeTot, (int)Math.Round(q * row.FocusPerItem));
-                sb.AppendFormat(FormatHelpers.PtBr, "🏷️ VENDER EM {0} ({1}): Receita Líquida Total: {2:N0} prata\n",
-                    row.SellMarket.ToUpperInvariant(), row.SellMethodLabel, totalRev);
-                sb.AppendFormat(FormatHelpers.PtBr, "💰 CUSTO TOTAL: {0:N0} prata   |   LUCRO LÍQUIDO FINAL: {1:+0,0;-0,0;0} prata ({2:+0.0;-0.0;0.0}% ROI)",
+
+                long feeTot = totalUnitsOut * row.StationFeePerOutput;
+                long totalInv = matsTotal + feeTot;
+                long totalRev = totalUnitsOut * row.NetSellRevenue;
+                long totalProf = totalRev - totalInv;
+
+                sb.AppendFormat(FormatHelpers.PtBr, "\nFabricar em {0}: Taxa da estação: {1:N0} prata  •  Foco total: {2:N0}\n",
+                    row.CraftCity, feeTot, (int)Math.Round(totalUnitsOut * row.FocusPerItem));
+                sb.AppendFormat(FormatHelpers.PtBr, "Vender em {0} ({1}): Receita Líquida Total: {2:N0} prata\n",
+                    row.SellMarketDisplay, row.SellMethodLabel, totalRev);
+                sb.AppendFormat(FormatHelpers.PtBr, "Custo Total: {0:N0} prata   |   Lucro Líquido Final: {1:+0,0;-0,0;0} prata ({2:+0.0;-0.0;0.0}% ROI)",
                     totalInv, totalProf, totalInv > 0 ? (totalProf * 100.0) / totalInv : 0.0);
 
                 detailsTxt.Text = sb.ToString();
@@ -835,7 +901,7 @@ namespace AOToolbox.Modules.CraftingPlanner
             btnCopy.Click += (s, e) =>
             {
                 FormatHelpers.SafeSetClipboard(copyPayload);
-                _services.ShowToast("✅ Lista de materiais de craft copiada!");
+                _services.ShowToast("Lista de materiais copiada.");
             };
             recalc();
 
@@ -914,28 +980,8 @@ namespace AOToolbox.Modules.CraftingPlanner
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(11, 10, 11, 10),
-                Margin = new Thickness(0, 0, 0, 10)
+                Margin = new Thickness(0, 0, 0, 9)
             };
-        }
-
-        private static Border BuildKpi(string title, out TextBlock val, out TextBlock sub, Brush valBrush, bool greenCard)
-        {
-            Border b = new Border
-            {
-                Background = greenCard ? UiTheme.BrushHex("#132622") : UiTheme.BgPanelBrush,
-                BorderBrush = greenCard ? UiTheme.BrushHex("#28664B") : UiTheme.BorderBrush,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(14, 11, 14, 11)
-            };
-            StackPanel sp = new StackPanel();
-            sp.Children.Add(new TextBlock { Text = title, FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = UiTheme.TextMutedBrush });
-            val = new TextBlock { Text = "—", FontSize = 17.5, FontWeight = FontWeights.Bold, Foreground = valBrush, Margin = new Thickness(0, 3, 0, 2) };
-            sub = new TextBlock { Text = "Aguardando...", FontSize = 11, Foreground = UiTheme.TextMutedBrush };
-            sp.Children.Add(val);
-            sp.Children.Add(sub);
-            b.Child = sp;
-            return b;
         }
 
         private static TextBlock CreateLabel(string t)

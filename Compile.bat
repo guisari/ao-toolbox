@@ -6,7 +6,7 @@ cd /d "%~dp0"
 set "FW=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319"
 if not exist "%FW%\csc.exe" set "FW=%WINDIR%\Microsoft.NET\Framework\v4.0.30319"
 
-echo [AO Toolbox] Compilando AOToolbox.exe v1.1.0...
+echo [AO Toolbox] Compilando AOToolbox.exe v1.1.1...
 if not exist "cache" mkdir "cache"
 if exist "cache\AOToolbox_prev.bak" del /f /q "cache\AOToolbox_prev.bak" >nul 2>&1
 if exist "AOToolbox.exe" move /y "AOToolbox.exe" "cache\AOToolbox_prev.bak" >nul 2>&1
@@ -30,6 +30,7 @@ if exist "AOToolbox.exe" move /y "AOToolbox.exe" "cache\AOToolbox_prev.bak" >nul
     "src\Core\CatalogManager.cs" ^
     "src\Core\IconCache.cs" ^
     "src\Core\UiTheme.cs" ^
+    "src\Core\UiControls.cs" ^
     "src\Shell\ShellWindow.cs" ^
     "src\Modules\CaerleonAdvisor\CaerleonModels.cs" ^
     "src\Modules\CaerleonAdvisor\CaerleonViewModels.cs" ^
@@ -52,5 +53,5 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [OK] AOToolbox.exe compilado com sucesso!
+echo [OK] AOToolbox.exe v1.1.1 compilado com sucesso!
 endlocal

@@ -2,19 +2,27 @@
 
 Todas as mudanças notáveis do projeto **AO Toolbox** serão documentadas neste arquivo.
 
+## [1.1.1] - 2026-11-29
+
+### Melhorado (UI / UX)
+- **Ordenação Completa de Colunas (`A–Z` / `Z–A` e Numérica):**
+  - Todos os cabeçalhos de tabelas em todos os 4 módulos agora possuem `SortMemberPath` dedicado, destaque visual ao passar o mouse e setas indicadoras (`▲` / `▼`), além de botões rápidos `A→Z` / `Z→A` nas barras de ferramentas.
+  - Colunas compostas foram desmembradas (ex.: Cidade separada de Preço) para permitir ordenação alfabética e numérica independente.
+- **Interface Mais Limpa e Espaçosa:**
+  - Novas barras de rolagem escuras finas (`8px`), abas minimalistas, tipografia limpa sem excesso de ícones e caixas de busca com marcador de texto (*placeholder*) e botão `✕` para limpar.
+  - Filtros secundários organizados em seções retráteis (`Expander`) e novo botão **`◀ Ocultar Filtros`** em todos os módulos para visualização das tabelas em tela cheia.
+  - Atalhos globais de teclado: `F5` (atualizar preços ao vivo), `Ctrl+F` (buscar na aba atual) e `Ctrl+1..4` (alternar rapidamente entre módulos).
+
+### Adicionado nos Módulos
+- **Caerleon Advisor:** Contador ao vivo do progresso de itens marcados como comprados + filtro rápido (*Só Venda Instantânea* / *Só Alta Confiança*).
+- **Planejador de Refino:** Botões de cópia rápida (`Copiar Refinado` / `Copiar Bruto`), exportação para **CSV** e comparativo direto *Com Foco vs. Sem Foco* na calculadora de lote.
+- **Planejador de Crafting:** Adicionadas receitas de **Culinária (`Caerleon`, lotes de 10)** e **Alquimia (`Brecilien`, lotes de 5)**, além de exportação para **CSV**.
+- **Fazendas & Ilhas:** Busca instantânea em Hortas e Animais, cópia rápida de nomes, exportação **CSV** e **Calculadora de Payback de Compra/Expansão de Ilha**.
+
 ## [1.1.0] - 2026-11-29
 
 ### Adicionado
-- **Cliente Compartilhado `AmericasMarketClient` (`Core`):** Motor centralizado com compressão GZip, paralelismo controlado e cache inteligente para servir todos os módulos do aplicativo.
-- **Módulo `⛏️ Planejador de Refino`:**
-  - Calculadora de lucro para Tábuas, Barras de Metal, Couro, Tecido e Blocos de Pedra (`T3`–`T8`, `.0`–`.4`).
-  - Cálculo exato de RRR (`36,7%` / `53,9%` + bônus diário), eficiência de Foco por especialização `T4`–`T8`, taxa de nutrição e planejador interativo de compra de lotes.
-- **Módulo `🔨 Planejador de Crafting`:**
-  - Calculadora de receitas de equipamentos (`T4`–`T8`, `.0`–`3`) com mapeamento automático das 7 cidades bônus (`24,8%` / `47,9%`) e suporte a RRR customizado de Hideout.
-  - Comparação de venda entre Cidades Reais e Mercado Negro, cálculo de `Prata / Foco` e gerador de lista de materiais por lote.
-- **Módulo `🌾 Fazendas & Ilhas`:**
-  - Calculadoras ao vivo para Hortas (`T1`–`T8`), Jardins de Ervas (`T2`–`T8`) e Criação de Animais no Pasto (produção contínua de Leite/Ovos vs. Abate no Açougue com Comida Favorita).
-  - Guia completo integrado dentro do aplicativo com tabelas de bônus `+10%` por cidade, estratégia de Foco (`1.000` → `125` foco/semente) e expansão de ilhas.
+- Módulos **Planejador de Refino**, **Planejador de Crafting** e **Fazendas & Ilhas**, além do cliente compartilhado `AmericasMarketClient`.
 
 ## [1.0.0] - 2026-11-29
 

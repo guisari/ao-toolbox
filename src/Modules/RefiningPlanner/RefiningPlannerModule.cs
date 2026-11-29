@@ -10,9 +10,9 @@ namespace AOToolbox.Modules.RefiningPlanner
 
         public string Id { get { return "refining-planner"; } }
         public string Title { get { return "Planejador de Refino"; } }
-        public string IconGlyph { get { return "⛏️"; } }
+        public string IconGlyph { get { return "⛏"; } }
         public string Subtitle { get { return "Calculadora de RRR (36,7% / 53,9%), Prata por Foco e Lista de Compra de Lotes (Americas)"; } }
-        public string Version { get { return "1.1.0"; } }
+        public string Version { get { return AppVersion.Version; } }
 
         public FrameworkElement CreateView(AppServices services)
         {
@@ -24,12 +24,19 @@ namespace AOToolbox.Modules.RefiningPlanner
             return _view;
         }
 
+        public void RefreshModuleData(bool forceLive)
+        {
+            if (_view != null) _view.TriggerScan(forceLive);
+        }
+
+        public void FocusSearchBox()
+        {
+            if (_view != null) _view.FocusSearch();
+        }
+
         public void OnClosing()
         {
-            if (_view != null)
-            {
-                _view.SaveCurrentSettings();
-            }
+            if (_view != null) _view.SaveCurrentSettings();
         }
     }
 }
