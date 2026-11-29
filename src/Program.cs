@@ -1,0 +1,100 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Windows;
+using AOToolbox.Core;
+using AOToolbox.Modules.CaerleonAdvisor;
+using AOToolbox.Shell;
+
+namespace AOToolbox
+{
+    public static class Program
+    {
+        [STAThread]
+        public static int Main(string[] args)
+        {
+            ConfigureNetwork();
+
+            string exeDir = AppDomain.CurrentDomain.BaseDirectory;
+            DirectoryInfo dirInfo = new DirectoryInfo(exeDir);
+            string baseDir = (string.Equals(dirInfo.Name, "bin", StringComparison.OrdinalIgnoreCase) && dirInfo.Parent != null)
+                ? dirInfo.Parent.FullName
+                : dirInfo.FullName;
+
+            HttpClientHandler handler = new HttpClientHandler
+            {
+                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+            };
+            HttpClient httpClient = new HttpClient(handler);
+            httpClient.Timeout = TimeSpan.FromSeconds(25);
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "AOToolbox/" + AppVersion.Version + " (Americas; OpenSource)");
+            httpClient.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
+
+            bool smokeTest = HasFlag(args, "--smoke-test");
+
+            CatalogManager catalog = new CatalogManager(baseDir);
+            catalog.Initialize(httpClient, !smokeTest);
+
+            IconCache iconCache = new IconCache(baseDir, httpClient);
+            ModuleSettingsStore settingsStore = new ModuleSettingsStore(baseDir);
+
+            AppServices services = new AppServices(baseDir, httpClient, catalog, iconCache, settingsStore);
+
+            // Register all AO Toolbox modules here (each module gets its own top-level tab in ShellWindow)
+            List<IToolboxModule> modules = new List<IToolboxModule>
+            {
+                new CaerleonAdvisorModule()
+                // Future modules plug in here cleanly without modifying existing modules
+            };
+
+            if (smokeTest)
+            {
+                try
+                {
+                    ShellWindow testShell = new ShellWindow(services, modules);
+                    File.WriteAllText(Path.Combine(baseDir, "cache", "smoke_ok.txt"),
+                        string.Format("OK | Version={0} | Modules={1} | Catalog={2} | Title={3}",
+                            AppVersion.Version, modules.Count, catalog.Count, testShell.Title));
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    File.WriteAllText(Path.Combine(baseDir, "cache", "smoke_ok.txt"), "ERR: " + ex.ToString());
+                    return 2;
+                }
+            }
+
+            Application app = new Application();
+            app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            ShellWindow shellWindow = new ShellWindow(services, modules);
+            app.Run(shellWindow);
+            return 0;
+        }
+
+        private static void ConfigureNetwork()
+        {
+            ServicePointManager.DefaultConnectionLimit = 20;
+            ServicePointManager.Expect100Continue = false;
+            try
+            {
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288;
+            }
+            catch
+            {
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            }
+        }
+
+        private static bool HasFlag(string[] args, string flag)
+        {
+            if (args == null) return false;
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+    }
+}

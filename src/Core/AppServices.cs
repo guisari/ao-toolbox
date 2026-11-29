@@ -1,0 +1,40 @@
+using System;
+using System.Net.Http;
+using System.Windows;
+
+namespace AOToolbox.Core
+{
+    public class AppServices
+    {
+        public string BaseDir { get; private set; }
+        public HttpClient Http { get; private set; }
+        public CatalogManager Catalog { get; private set; }
+        public IconCache Icons { get; private set; }
+        public ModuleSettingsStore Settings { get; private set; }
+        public Window OwnerWindow { get; set; }
+        public Action<string> ToastCallback { get; set; }
+
+        public AppServices(
+            string baseDir,
+            HttpClient http,
+            CatalogManager catalog,
+            IconCache icons,
+            ModuleSettingsStore settings)
+        {
+            BaseDir = baseDir;
+            Http = http;
+            Catalog = catalog;
+            Icons = icons;
+            Settings = settings;
+        }
+
+        public void ShowToast(string message)
+        {
+            Action<string> cb = ToastCallback;
+            if (cb != null)
+            {
+                cb(message);
+            }
+        }
+    }
+}

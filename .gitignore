@@ -1,0 +1,16 @@
+# Runtime local cache, user preferences, and downloaded item icons
+cache/
+dist/
+bin/
+obj/
+
+# Compiled binaries (published via GitHub Releases)
+*.exe
+*.pdb
+
+# OS & IDE files
+.vs/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
