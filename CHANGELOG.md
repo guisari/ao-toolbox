@@ -2,41 +2,35 @@
 
 Todas as mudanças notáveis do projeto **AO Toolbox** serão documentadas neste arquivo.
 
+## [1.3.0] - 2026-11-29
+
+### Adicionado & Evoluído
+- **Transformação do *Caerleon Advisor* em `⚖ Planejador de Marketflip`:**
+  - Liberdade total para escolher **qualquer Cidade de Compra** (uma cidade específica como *Fort Sterling* / *Martlock* / *Caerleon* ou múltiplas cidades) e **qualquer Mercado de Venda** além de Caerleon: **todas as 5 Cidades Reais (rotas 100% seguras `0 ZV`)**, **Mercado Negro (NPC)**, **Caerleon (Jogadores)**, **Brecilien** e **Flip Local na Mesma Cidade (sem viagem)**.
+  - Faixa comparativa dinâmica (compara automaticamente destinos quando uma cidade de compra é fixada, ou melhores rotas diretas `Origem → Destino`) e botão **`🗺`** individual também em cada linha da tabela e no Simulador.
+- **Mapa Interativo Reconstruído com 100% dos Dados Oficiais (`world.xml`):**
+  - Substituído o grafo aproximado pelas **136 zonas reais** e **250 conexões exatas de portais** extraídas diretamente do cliente oficial do Albion Online (`ao-data/ao-bin-dumps/cluster/world.xml`), eliminando qualquer ligação inexistente entre mapas e posicionando cada zona em sua coordenada real de jogo.
+- **Menu Interativo de Ordenação e Filtro nos Cabeçalhos de Coluna:**
+  - Clicar no topo de qualquer coluna (em todos os módulos) agora abre um painel estilo planilha com **duas opções explícitas e separadas (`▲ Ordenar de A → Z` e `▼ Ordenar de Z → A`)**, **filtro de texto ao vivo** e **lista de seleção dos valores demonstrados naquela coluna** (com indicador visual `⧩` nas colunas filtradas).
+- **Sistema Automático de Backups por Versão (`Backup.bat` + `backups/`):**
+  - Arquivado o backup completo da `v1.2.0` (`backups/v1.2.0/`) e integrado o `Backup.bat` ao `Compile.bat` para salvar automaticamente o `.exe` e o `.zip` do código-fonte de cada nova versão compilada (`backups/v1.3.0/`, etc.).
+
 ## [1.2.0] - 2026-11-29
 
 ### Adicionado
-- **Novo Módulo `🗺 Mapa & Rotas` (Mapa Interativo & Planejador de Rotas do Continente Real):**
-  - Mapa vetorial interativo nativo com **zoom suave via scroll**, **movimentação por arrasto (pan)**, inspetor flutuante de zonas (bioma, tier, regra de PvP, bônus de cidade e entradas do Subterrâneo) e busca rápida de zonas (`Ctrl+F`).
-  - Seleção direta clicando no mapa: `Clique Esquerdo` define Origem, `Ctrl + Clique Esquerdo` adiciona Parada Intermediária e `Clique Direito` define Destino.
-  - Algoritmo **Dijkstra Multi-Critério** com 4 estratégias: *Recomendada p/ Caerleon (Subterrâneo / Underway)*, *Superfície Anti-Gank (evita gargalos como Wyre Forest)*, *Mais Curta* e *100% Segura (apenas Zonas Azuis e Amarelas)*.
-  - **Otimizador de Coleta Multi-Cidades:** Ordena automaticamente múltiplas Cidades Reais pelo anel externo seguro (risco zero Full-Loot) antes de realizar uma única entrada final de menor risco rumo a Caerleon.
-  - **Consultor de Montaria e Segurança da Carga** integrado + roteiro passo a passo zona a zona copiável com 1 clique.
-- **Integração Direta `Caerleon Advisor` ↔ `Mapa & Rotas`:**
-  - Novos botões **`🗺 Ver Mapa →`** no card de *Rota Selecionada*, **`🗺 Ver Rota no Mapa`** na barra do *Plano de Compra Otimizado* e atalho **`🗺`** individual em cada card comparativo de Cidade Real, transferindo automaticamente origem, paradas multi-cidades, valor investido e lucro estimado para o mapa interativo (com botão de retorno rápido ao Caerleon Advisor).
+- Introdução inicial do módulo **`🗺 Mapa & Rotas`** e integração de navegação entre módulos.
 
 ## [1.1.1] - 2026-11-29
 
 ### Melhorado (UI / UX)
-- **Ordenação Completa de Colunas (`A–Z` / `Z–A` e Numérica):**
-  - Todos os cabeçalhos de tabelas em todos os 4 módulos agora possuem `SortMemberPath` dedicado, destaque visual ao passar o mouse e setas indicadoras (`▲` / `▼`), além de botões rápidos `A→Z` / `Z→A` nas barras de ferramentas.
-  - Colunas compostas foram desmembradas (ex.: Cidade separada de Preço) para permitir ordenação alfabética e numérica independente.
-- **Interface Mais Limpa e Espaçosa:**
-  - Novas barras de rolagem escuras finas (`8px`), abas minimalistas, tipografia limpa sem excesso de ícones e caixas de busca com marcador de texto (*placeholder*) e botão `✕` para limpar.
-  - Filtros secundários organizados em seções retráteis (`Expander`) e novo botão **`◀ Ocultar Filtros`** em todos os módulos para visualização das tabelas em tela cheia.
-  - Atalhos globais de teclado: `F5` (atualizar preços ao vivo), `Ctrl+F` (buscar na aba atual) e `Ctrl+1..4` (alternar rapidamente entre módulos).
-
-### Adicionado nos Módulos
-- **Caerleon Advisor:** Contador ao vivo do progresso de itens marcados como comprados + filtro rápido (*Só Venda Instantânea* / *Só Alta Confiança*).
-- **Planejador de Refino:** Botões de cópia rápida (`Copiar Refinado` / `Copiar Bruto`), exportação para **CSV** e comparativo direto *Com Foco vs. Sem Foco* na calculadora de lote.
-- **Planejador de Crafting:** Adicionadas receitas de **Culinária (`Caerleon`, lotes de 10)** e **Alquimia (`Brecilien`, lotes de 5)**, além de exportação para **CSV**.
-- **Fazendas & Ilhas:** Busca instantânea em Hortas e Animais, cópia rápida de nomes, exportação **CSV** e **Calculadora de Payback de Compra/Expansão de Ilha**.
+- Interface limpa, barras retráteis (`◀ Ocultar Filtros`), exportações CSV e melhorias nos 4 módulos base.
 
 ## [1.1.0] - 2026-11-29
 
 ### Adicionado
-- Módulos **Planejador de Refino**, **Planejador de Crafting** e **Fazendas & Ilhas**, além do cliente compartilhado `AmericasMarketClient`.
+- Módulos **Planejador de Refino**, **Planejador de Crafting** e **Fazendas & Ilhas**.
 
 ## [1.0.0] - 2026-11-29
 
 ### Adicionado
-- Lançamento inicial do **AO Toolbox** com arquitetura modular (`IToolboxModule` + `ShellWindow`) e módulo **Caerleon Advisor**.
+- Lançamento inicial do **AO Toolbox**.

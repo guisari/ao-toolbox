@@ -10,9 +10,13 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 {
     public class SimuladorWindow : Window
     {
-        public SimuladorWindow(OpportunityResult opp, IconCache iconCache, Action<string> onCopyToast)
+        public SimuladorWindow(
+            OpportunityResult opp,
+            IconCache iconCache,
+            Action<string> onCopyToast,
+            Action<OpportunityResult> onOpenRouteMap = null)
         {
-            Title = "Simulador Caerleon Advisor — " + opp.NamePt;
+            Title = "Simulador de Marketflip — " + opp.NamePt;
             Width = 650;
             SizeToContent = SizeToContent.Height;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -122,7 +126,10 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
             Border buyBox = CreateCardBox();
             StackPanel buyStack = new StackPanel();
-            buyStack.Children.Add(CreateBoxHeader(string.Format("COMPRA EM {0} ({1} ZONAS VERMELHAS)", opp.OriginCity.ToUpperInvariant(), opp.RedZonesToCross)));
+            string routeDetail = opp.TotalJumps == 0
+                ? "MESMA CIDADE (SEM VIAGEM)"
+                : string.Format("{0} SALTOS • {1} ZV", opp.TotalJumps, opp.RedZonesToCross);
+            buyStack.Children.Add(CreateBoxHeader(string.Format("COMPRA EM {0} ({1})", opp.OriginCity.ToUpperInvariant(), routeDetail)));
             buyStack.Children.Add(CreateKvRow("Método de compra:", opp.BuyMethodLabel, Brushes.White));
             buyStack.Children.Add(CreateKvRow("Preço base da ordem:", opp.RawBuyPrice.ToString("N0", FormatHelpers.PtBr) + " prata", UiTheme.TextMainBrush));
             buyStack.Children.Add(CreateKvRow("Taxa de criação (2,5%):", "+" + opp.BuySetupFee.ToString("N0", FormatHelpers.PtBr) + " prata", UiTheme.TextMutedBrush));
@@ -210,6 +217,25 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             simBorder.Child = simStack;
             root.Children.Add(simBorder);
 
+            DockPanel bottomBtns = new DockPanel();
+            if (onOpenRouteMap != null)
+            {
+                Button btnMap = new Button
+                {
+                    Content = "🗺 Demonstrar Rota no Mapa Interativo",
+                    Style = (Style)Resources["SecondaryButton"],
+                    Foreground = UiTheme.GoldBrush,
+                    BorderBrush = UiTheme.GoldDarkBrush
+                };
+                btnMap.Click += (s, e) =>
+                {
+                    Close();
+                    onOpenRouteMap(opp);
+                };
+                DockPanel.SetDock(btnMap, Dock.Left);
+                bottomBtns.Children.Add(btnMap);
+            }
+
             Button btnClose = new Button
             {
                 Content = "Fechar",
@@ -218,7 +244,8 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 Width = 110
             };
             btnClose.Click += (s, e) => Close();
-            root.Children.Add(btnClose);
+            bottomBtns.Children.Add(btnClose);
+            root.Children.Add(bottomBtns);
 
             Content = root;
         }

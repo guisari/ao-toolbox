@@ -9,9 +9,14 @@ namespace AOToolbox.Modules.CaerleonAdvisor
         public bool HasPremium { get; set; }
         public string BuyMode { get; set; }
         public string SellMode { get; set; }
-        public string TargetMarket { get; set; }
+        public string OriginPreset { get; set; }
+        public string DestPreset { get; set; }
+        public string TargetMarket { get; set; } // Kept for backward settings compatibility
         public string RouteMode { get; set; }
         public string[] OriginCities { get; set; }
+        public string[] DestMarkets { get; set; }
+        public bool AllowSameCityFlip { get; set; }
+        public bool SameCityOnly { get; set; }
         public string[] Categories { get; set; }
         public int[] Tiers { get; set; }
         public int[] Enchants { get; set; }
@@ -29,10 +34,15 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             HasPremium = true;
             BuyMode = "instant";
             SellMode = "best";
-            TargetMarket = "black_market";
+            OriginPreset = "selected_royals";
+            DestPreset = "all_markets";
+            TargetMarket = "";
             RouteMode = "single_city";
             OriginCities = new string[] { "Martlock", "Bridgewatch", "Fort Sterling", "Lymhurst", "Thetford" };
-            Categories = new string[] { "bags_capes", "plate_armor", "leather_armor", "cloth_armor", "warrior_weapons", "hunter_weapons", "mage_weapons", "offhands" };
+            DestMarkets = new string[] { "Black Market", "Caerleon", "Martlock", "Bridgewatch", "Fort Sterling", "Lymhurst", "Thetford" };
+            AllowSameCityFlip = false;
+            SameCityOnly = false;
+            Categories = new string[] { "bags_capes", "plate_armor", "leather_armor", "cloth_armor", "warrior_weapons", "hunter_weapons", "mage_weapons", "offhands", "consumables", "mounts_materials" };
             Tiers = new int[] { 4, 5, 6, 7, 8 };
             Enchants = new int[] { 0, 1, 2, 3 };
             Qualities = new int[] { 1, 2, 3 };
@@ -103,6 +113,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
         public string SellQualityName { get; set; }
 
         public string OriginCity { get; set; }
+        public int TotalJumps { get; set; }
         public int RedZonesToCross { get; set; }
         public string BuyMethod { get; set; }
         public string BuyMethodLabel { get; set; }
@@ -151,7 +162,10 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
     public class CityPlanSummary
     {
-        public string City { get; set; }
+        public string City { get; set; } // Label shown on card (e.g. "Martlock → Caerleon" or "Fort Sterling → Lymhurst")
+        public string PrimaryOriginCity { get; set; }
+        public string PrimaryDestMarket { get; set; }
+        public int TotalJumps { get; set; }
         public int RedZones { get; set; }
         public int DistinctItems { get; set; }
         public int TotalUnits { get; set; }
@@ -182,6 +196,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
         public long Budget { get; set; }
         public string SelectedRouteMode { get; set; }
+        public string ComparisonStripHeading { get; set; }
         public CityPlanSummary RecommendedPlan { get; set; }
         public List<CityPlanSummary> SingleCityComparison { get; set; }
         public List<OpportunityResult> Opportunities { get; set; }

@@ -30,7 +30,7 @@ namespace AOToolbox.Modules.RoutePlanner
         private readonly TextBlock _lblZoomPct;
 
         private ComputedRouteResult _currentRoute;
-        private bool _showAllZoneLabels = true;
+        private int _labelMode = 0; // 0 = Auto (Smart LOD), 1 = All 136 Zones, 2 = Active Route Only
         private bool _isPanning;
         private Point _panStartMouse;
         private Point _panStartOffset;
@@ -119,7 +119,7 @@ namespace AOToolbox.Modules.RoutePlanner
             double sx = (vw - 24.0) / RoyalContinentGraph.MapWidth;
             double sy = (vh - 24.0) / RoyalContinentGraph.MapHeight;
             double scale = Math.Min(sx, sy);
-            scale = Math.Max(0.55, Math.Min(1.6, scale));
+            scale = Math.Max(0.32, Math.Min(1.8, scale));
 
             _scaleTransform.ScaleX = scale;
             _scaleTransform.ScaleY = scale;
@@ -205,12 +205,12 @@ namespace AOToolbox.Modules.RoutePlanner
 
             StackPanel row = new StackPanel { Orientation = Orientation.Horizontal };
 
-            Button btnLabels = CreateMapToolButton("Nomes: Todos");
+            Button btnLabels = CreateMapToolButton("Nomes: Auto");
             btnLabels.Margin = new Thickness(0, 0, 6, 0);
             btnLabels.Click += (s, e) =>
             {
-                _showAllZoneLabels = !_showAllZoneLabels;
-                btnLabels.Content = _showAllZoneLabels ? "Nomes: Todos" : "Nomes: Só Rota";
+                _labelMode = (_labelMode + 1) % 3;
+                btnLabels.Content = _labelMode == 0 ? "Nomes: Auto" : (_labelMode == 1 ? "Nomes: Todos (136)" : "Nomes: Só Rota");
                 DrawNodes();
             };
 
@@ -312,9 +312,8 @@ namespace AOToolbox.Modules.RoutePlanner
         {
             _biomeLayer.Children.Clear();
 
-            // Subtle nautical/cartographic grid lines
             SolidColorBrush gridStroke = UiTheme.BrushHex("#101926");
-            for (double x = 0; x <= RoyalContinentGraph.MapWidth; x += 90)
+            for (double x = 0; x <= RoyalContinentGraph.MapWidth; x += 120)
             {
                 _biomeLayer.Children.Add(new Line
                 {
@@ -322,7 +321,7 @@ namespace AOToolbox.Modules.RoutePlanner
                     Stroke = gridStroke, StrokeThickness = 1
                 });
             }
-            for (double y = 0; y <= RoyalContinentGraph.MapHeight; y += 90)
+            for (double y = 0; y <= RoyalContinentGraph.MapHeight; y += 120)
             {
                 _biomeLayer.Children.Add(new Line
                 {
@@ -331,63 +330,65 @@ namespace AOToolbox.Modules.RoutePlanner
                 });
             }
 
-            // Continent Island Silhouette Backdrop
+            // Continent Island Silhouette Backdrop matching 1680x1480 world.xml layout
             Ellipse continentBase = new Ellipse
             {
-                Width = 930,
-                Height = 735,
+                Width = 1520,
+                Height = 1340,
                 Fill = UiTheme.BrushHex("#0D141F"),
                 Stroke = UiTheme.BrushHex("#1A2639"),
                 StrokeThickness = 2
             };
-            Canvas.SetLeft(continentBase, 85);
-            Canvas.SetTop(continentBase, 46);
+            Canvas.SetLeft(continentBase, 80);
+            Canvas.SetTop(continentBase, 65);
             _biomeLayer.Children.Add(continentBase);
 
-            // Biome Tinted Regions
-            AddBiomeAura(140, 65, 360, 250, "#18103329", "PÂNTANO (THETFORD)");
-            AddBiomeAura(610, 65, 370, 255, "#1C1E3350", "MONTANHA (FORT STERLING)");
-            AddBiomeAura(665, 420, 340, 305, "#19153620", "FLORESTA (LYMHURST)");
-            AddBiomeAura(300, 560, 390, 235, "#1D382612", "ESTEPE (BRIDGEWATCH)");
-            AddBiomeAura(65, 315, 290, 300, "#1A222D3D", "PLANALTO (MARTLOCK)");
+            // Real world.xml Biome Regions:
+            // Fort Sterling (Top/North: ~732, 259), Thetford (West/NW: ~274, 558), Martlock (SW: ~498, 1045),
+            // Bridgewatch (SE/South: ~1186, 1160), Lymhurst (East/NE: ~1274, 461), Caerleon (Center: ~837, 782)
+            AddBiomeAura(440, 80, 650, 410, "#1C1E3350", "MONTANHA (FORT STERLING)");
+            AddBiomeAura(95, 340, 460, 560, "#18103329", "PÂNTANO (THETFORD)");
+            AddBiomeAura(320, 860, 560, 510, "#1A222D3D", "PLANALTO (MARTLOCK)");
+            AddBiomeAura(860, 860, 660, 520, "#1D382612", "ESTEPE (BRIDGEWATCH)");
+            AddBiomeAura(960, 180, 620, 600, "#19153620", "FLORESTA (LYMHURST)");
 
             // Central Red Zone Danger Ring Aura around Caerleon
             Ellipse redRing = new Ellipse
             {
-                Width = 500,
-                Height = 420,
+                Width = 680,
+                Height = 600,
                 Fill = UiTheme.BrushHex("#194B1117"),
                 Stroke = UiTheme.BrushHex("#367F1D1D"),
                 StrokeThickness = 1.5,
                 StrokeDashArray = new DoubleCollection(new double[] { 6, 4 })
             };
-            Canvas.SetLeft(redRing, 290);
-            Canvas.SetTop(redRing, 198);
+            Canvas.SetLeft(redRing, 495);
+            Canvas.SetTop(redRing, 465);
             _biomeLayer.Children.Add(redRing);
 
             TextBlock redRingLabel = new TextBlock
             {
-                Text = "ANEL VERMELHO FULL-LOOT (CAERLEON)",
-                FontSize = 9.5,
+                Text = "ANEL CENTRAL VERMELHO FULL-LOOT (CAERLEON)",
+                FontSize = 11,
                 FontWeight = FontWeights.Bold,
                 Foreground = UiTheme.BrushHex("#7DF87171")
             };
-            Canvas.SetLeft(redRingLabel, 442);
-            Canvas.SetTop(redRingLabel, 206);
+            Canvas.SetLeft(redRingLabel, 700);
+            Canvas.SetTop(redRingLabel, 478);
             _biomeLayer.Children.Add(redRingLabel);
 
-            // Brecilien Mists Inset Box
+            // Brecilien Mists Inset Box (Top-Left)
             Border mistsBox = new Border
             {
-                Width = 136,
-                Height = 84,
+                Width = 152,
+                Height = 92,
                 CornerRadius = new CornerRadius(8),
                 Background = UiTheme.BrushHex("#1C2B193E"),
                 BorderBrush = UiTheme.BrushHex("#4E6B21A8"),
                 BorderThickness = new Thickness(1)
             };
-            Canvas.SetLeft(mistsBox, 18);
-            Canvas.SetTop(mistsBox, 168);
+            Canvas.SetLeft(mistsBox, 22);
+            Canvas.SetTop(mistsBox, 50);
             _biomeLayer.Children.Add(mistsBox);
         }
 
@@ -679,7 +680,12 @@ namespace AOToolbox.Modules.RoutePlanner
                 Canvas.SetTop(hitTarget, node.Y - (size + 10) / 2.0);
                 _nodeLayer.Children.Add(hitTarget);
 
-                if (_showAllZoneLabels || node.IsMajorDestination || onRoute)
+                bool showLabel = _labelMode == 1 ||
+                                 node.IsMajorDestination ||
+                                 onRoute ||
+                                 (_labelMode == 0 && (node.IsStarterCross || node.HasUnderwayEntrance || _scaleTransform.ScaleX >= 0.72));
+
+                if (showLabel)
                 {
                     Border lblBg = new Border
                     {
@@ -759,7 +765,7 @@ namespace AOToolbox.Modules.RoutePlanner
         private void ZoomAtPoint(double factor, Point viewportPoint)
         {
             double oldScale = _scaleTransform.ScaleX;
-            double newScale = Math.Max(0.50, Math.Min(2.50, oldScale * factor));
+            double newScale = Math.Max(0.32, Math.Min(2.60, oldScale * factor));
             double ratio = newScale / oldScale;
 
             _translateTransform.X = viewportPoint.X - (viewportPoint.X - _translateTransform.X) * ratio;
@@ -767,6 +773,11 @@ namespace AOToolbox.Modules.RoutePlanner
             _scaleTransform.ScaleX = newScale;
             _scaleTransform.ScaleY = newScale;
             UpdateZoomLabel();
+
+            if (_labelMode == 0 && ((oldScale < 0.72 && newScale >= 0.72) || (oldScale >= 0.72 && newScale < 0.72)))
+            {
+                DrawNodes();
+            }
         }
 
         private void UpdateZoomLabel()

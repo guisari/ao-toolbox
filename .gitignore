@@ -1,5 +1,6 @@
-# Runtime local cache, user preferences, and downloaded item icons
+# Runtime local cache, user preferences, backups, and downloaded item icons
 cache/
+backups/
 dist/
 bin/
 obj/

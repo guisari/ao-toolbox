@@ -92,7 +92,7 @@ namespace AOToolbox.Modules.RoutePlanner
         {
             _services = services;
             _moduleId = moduleId;
-            _graph = new RoyalContinentGraph();
+            _graph = RoyalContinentGraph.Shared;
 
             Resources.MergedDictionaries.Add(UiTheme.BuildThemeResources());
             BuildLayout();
@@ -161,7 +161,7 @@ namespace AOToolbox.Modules.RoutePlanner
                 _linkedSourceModuleId = req.SourceModuleId;
                 _lblLinkedTitle.Text = !string.IsNullOrEmpty(req.SourceTitle)
                     ? "🔗 " + req.SourceTitle
-                    : "🔗 Rota Vinculada do Caerleon Advisor";
+                    : "🔗 Rota Vinculada do Planejador de Marketflip";
 
                 if (req.CargoValueSilver > 0 || req.ExpectedProfitSilver > 0)
                 {
@@ -253,7 +253,7 @@ namespace AOToolbox.Modules.RoutePlanner
             DockPanel linkActions = new DockPanel();
             Button btnBackAdvisor = new Button
             {
-                Content = "← Voltar ao Caerleon Advisor",
+                Content = "← Voltar ao Marketflip",
                 Style = (Style)Resources["MiniButton"],
                 Padding = new Thickness(8, 3, 8, 3)
             };
@@ -1212,13 +1212,18 @@ namespace AOToolbox.Modules.RoutePlanner
             return it != null ? it.Value : fallback;
         }
 
-        private static void SelectComboVal(ComboBox cb, string val)
+        private void SelectComboVal(ComboBox cb, string val)
         {
             if (cb == null || string.IsNullOrEmpty(val)) return;
+            RoyalZoneNode resolved = _graph != null ? _graph.GetNode(val) : null;
+            string resolvedId = resolved != null ? resolved.Id : val;
+
             for (int i = 0; i < cb.Items.Count; i++)
             {
                 RouteComboItem it = cb.Items[i] as RouteComboItem;
-                if (it != null && string.Equals(it.Value, val, StringComparison.OrdinalIgnoreCase))
+                if (it != null &&
+                    (string.Equals(it.Value, val, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(it.Value, resolvedId, StringComparison.OrdinalIgnoreCase)))
                 {
                     cb.SelectedIndex = i;
                     return;

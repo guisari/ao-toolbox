@@ -427,14 +427,14 @@ namespace AOToolbox.Core
         <Setter Property='RowHeaderWidth' Value='0'/>
     </Style>
 
-    <!-- Sortable Column Header with A-Z / Z-A Visual Arrows -->
+    <!-- Sortable & Filterable Column Header with A-Z / Z-A & Value Filter Menu -->
     <Style TargetType='{x:Type DataGridColumnHeader}'>
         <Setter Property='Background' Value='#0C1018'/>
         <Setter Property='Foreground' Value='#94A3B8'/>
         <Setter Property='FontWeight' Value='SemiBold'/>
         <Setter Property='FontSize' Value='11'/>
         <Setter Property='Cursor' Value='Hand'/>
-        <Setter Property='ToolTip' Value='Clique para ordenar (A→Z / Z→A ou Menor→Maior / Maior→Menor)'/>
+        <Setter Property='ToolTip' Value='Clique para abrir opções da coluna: Ordenar A→Z, Ordenar Z→A ou Filtrar por Texto/Valores'/>
         <Setter Property='Template'>
             <Setter.Value>
                 <ControlTemplate TargetType='{x:Type DataGridColumnHeader}'>
@@ -446,8 +446,8 @@ namespace AOToolbox.Core
                                 <ColumnDefinition Width='Auto'/>
                             </Grid.ColumnDefinitions>
                             <ContentPresenter VerticalAlignment='Center'/>
-                            <TextBlock x:Name='SortIcon' Grid.Column='1' Text='⇅' FontSize='10.5'
-                                       Foreground='#475569' Margin='6,0,0,0' VerticalAlignment='Center' Opacity='0.55'/>
+                            <TextBlock x:Name='SortIcon' Grid.Column='1' Text='▾' FontSize='10.5'
+                                       Foreground='#64748B' Margin='6,0,0,0' VerticalAlignment='Center' Opacity='0.8'/>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -455,19 +455,19 @@ namespace AOToolbox.Core
                             <Setter TargetName='HdrBd' Property='Background' Value='#172030'/>
                             <Setter Property='Foreground' Value='#E6EDF3'/>
                             <Setter TargetName='SortIcon' Property='Opacity' Value='1.0'/>
-                            <Setter TargetName='SortIcon' Property='Foreground' Value='#CBD5E1'/>
+                            <Setter TargetName='SortIcon' Property='Foreground' Value='#F0B429'/>
                         </Trigger>
                         <Trigger Property='SortDirection' Value='Ascending'>
                             <Setter TargetName='HdrBd' Property='Background' Value='#182234'/>
                             <Setter Property='Foreground' Value='#F0B429'/>
-                            <Setter TargetName='SortIcon' Property='Text' Value='▲'/>
+                            <Setter TargetName='SortIcon' Property='Text' Value='▲ ▾'/>
                             <Setter TargetName='SortIcon' Property='Opacity' Value='1.0'/>
                             <Setter TargetName='SortIcon' Property='Foreground' Value='#F0B429'/>
                         </Trigger>
                         <Trigger Property='SortDirection' Value='Descending'>
                             <Setter TargetName='HdrBd' Property='Background' Value='#182234'/>
                             <Setter Property='Foreground' Value='#F0B429'/>
-                            <Setter TargetName='SortIcon' Property='Text' Value='▼'/>
+                            <Setter TargetName='SortIcon' Property='Text' Value='▼ ▾'/>
                             <Setter TargetName='SortIcon' Property='Opacity' Value='1.0'/>
                             <Setter TargetName='SortIcon' Property='Foreground' Value='#F0B429'/>
                         </Trigger>

@@ -5,6 +5,40 @@ using AOToolbox.Core;
 
 namespace AOToolbox.Modules.CaerleonAdvisor
 {
+    internal static class MarketBadgeHelper
+    {
+        public static string GetBadgeLabel(string destMarket)
+        {
+            if (string.Equals(destMarket, "Black Market", StringComparison.OrdinalIgnoreCase))
+                return "Mercado Negro";
+            if (string.Equals(destMarket, "Caerleon", StringComparison.OrdinalIgnoreCase))
+                return "Caerleon";
+            return destMarket ?? "";
+        }
+
+        public static Brush GetBadgeBg(string destMarket)
+        {
+            if (string.Equals(destMarket, "Black Market", StringComparison.OrdinalIgnoreCase))
+                return UiTheme.BmBadgeBg;
+            if (string.Equals(destMarket, "Caerleon", StringComparison.OrdinalIgnoreCase))
+                return UiTheme.CaerBadgeBg;
+            if (string.Equals(destMarket, "Brecilien", StringComparison.OrdinalIgnoreCase))
+                return UiTheme.BrushHex("#2B193E");
+            return UiTheme.MedBadgeBg;
+        }
+
+        public static Brush GetBadgeFg(string destMarket)
+        {
+            if (string.Equals(destMarket, "Black Market", StringComparison.OrdinalIgnoreCase))
+                return UiTheme.BmBadgeFg;
+            if (string.Equals(destMarket, "Caerleon", StringComparison.OrdinalIgnoreCase))
+                return UiTheme.GoldBrush;
+            if (string.Equals(destMarket, "Brecilien", StringComparison.OrdinalIgnoreCase))
+                return UiTheme.BrushHex("#C084FC");
+            return UiTheme.BlueBrush;
+        }
+    }
+
     public class PlanRowViewModel : INotifyPropertyChanged
     {
         private bool _isBought;
@@ -49,18 +83,21 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
         public string TotalCostText { get { return Entry.TotalCost.ToString("N0", FormatHelpers.PtBr); } }
 
-        public string DestBadgeText { get { return Opp.DestMarket == "Black Market" ? "Mercado Negro" : "Mercado Caerleon"; } }
-        public Brush DestBadgeBg { get { return Opp.DestMarket == "Black Market" ? UiTheme.BmBadgeBg : UiTheme.CaerBadgeBg; } }
-        public Brush DestBadgeFg { get { return Opp.DestMarket == "Black Market" ? UiTheme.BmBadgeFg : UiTheme.GoldBrush; } }
+        public string DestBadgeText { get { return MarketBadgeHelper.GetBadgeLabel(Opp.DestMarket); } }
+        public Brush DestBadgeBg { get { return MarketBadgeHelper.GetBadgeBg(Opp.DestMarket); } }
+        public Brush DestBadgeFg { get { return MarketBadgeHelper.GetBadgeFg(Opp.DestMarket); } }
 
         public string DestSub
         {
             get
             {
-                return string.Format(FormatHelpers.PtBr, "{0}: {1:N0} ({2})",
-                    Opp.SellMethod == "instant" ? "Venda Imediata" : "Pedido Venda",
+                string routeHint = Opp.TotalJumps == 0
+                    ? "Local"
+                    : (Opp.RedZonesToCross == 0 ? string.Format("{0} saltos (Segura)", Opp.TotalJumps) : string.Format("{0} ZV", Opp.RedZonesToCross));
+                return string.Format(FormatHelpers.PtBr, "{0}: {1:N0} • {2}",
+                    Opp.SellMethod == "instant" ? "Imediata" : "Pedido",
                     Opp.RawSellPrice,
-                    FormatHelpers.FormatAge(Opp.SellAgeMinutes));
+                    routeHint);
             }
         }
 
@@ -102,11 +139,20 @@ namespace AOToolbox.Modules.CaerleonAdvisor
         public string SearchNameEn { get { return Opp.SearchNameEn; } }
 
         public string OriginTitle { get { return string.Format(FormatHelpers.PtBr, "{0} • {1:N0}", Opp.OriginCity, Opp.UnitBuyCost); } }
-        public string OriginSub { get { return string.Format("{0} • {1}", Opp.BuyMethodLabel, FormatHelpers.FormatAge(Opp.BuyAgeMinutes)); } }
+        public string OriginSub
+        {
+            get
+            {
+                string r = Opp.TotalJumps == 0
+                    ? "Mesma Cidade"
+                    : (Opp.RedZonesToCross == 0 ? (Opp.TotalJumps + " saltos • 0 ZV") : (Opp.RedZonesToCross + " ZV • " + Opp.TotalJumps + " saltos"));
+                return string.Format("{0} • {1}", Opp.BuyMethod == "instant" ? "Instant." : "Pedido", r);
+            }
+        }
 
-        public string DestBadgeText { get { return Opp.DestMarket == "Black Market" ? "Mercado Negro" : "Caerleon"; } }
-        public Brush DestBadgeBg { get { return Opp.DestMarket == "Black Market" ? UiTheme.BmBadgeBg : UiTheme.CaerBadgeBg; } }
-        public Brush DestBadgeFg { get { return Opp.DestMarket == "Black Market" ? UiTheme.BmBadgeFg : UiTheme.GoldBrush; } }
+        public string DestBadgeText { get { return MarketBadgeHelper.GetBadgeLabel(Opp.DestMarket); } }
+        public Brush DestBadgeBg { get { return MarketBadgeHelper.GetBadgeBg(Opp.DestMarket); } }
+        public Brush DestBadgeFg { get { return MarketBadgeHelper.GetBadgeFg(Opp.DestMarket); } }
 
         public string DestPriceText { get { return Opp.RawSellPrice.ToString("N0", FormatHelpers.PtBr); } }
         public string DestSub

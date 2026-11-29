@@ -3,10 +3,11 @@ chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 
+set "VER=1.3.0"
 set "FW=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319"
 if not exist "%FW%\csc.exe" set "FW=%WINDIR%\Microsoft.NET\Framework\v4.0.30319"
 
-echo [AO Toolbox] Compilando AOToolbox.exe v1.2.0...
+echo [AO Toolbox] Compilando AOToolbox.exe v%VER%...
 if not exist "cache" mkdir "cache"
 if exist "cache\AOToolbox_prev.bak" del /f /q "cache\AOToolbox_prev.bak" >nul 2>&1
 if exist "AOToolbox.exe" move /y "AOToolbox.exe" "cache\AOToolbox_prev.bak" >nul 2>&1
@@ -39,6 +40,7 @@ if exist "AOToolbox.exe" move /y "AOToolbox.exe" "cache\AOToolbox_prev.bak" >nul
     "src\Modules\CaerleonAdvisor\SimuladorWindow.cs" ^
     "src\Modules\CaerleonAdvisor\CaerleonAdvisorView.cs" ^
     "src\Modules\CaerleonAdvisor\CaerleonAdvisorModule.cs" ^
+    "src\Modules\RoutePlanner\RoyalContinentData.cs" ^
     "src\Modules\RoutePlanner\RoyalContinentGraph.cs" ^
     "src\Modules\RoutePlanner\InteractiveMapControl.cs" ^
     "src\Modules\RoutePlanner\RoutePlannerView.cs" ^
@@ -58,5 +60,6 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [OK] AOToolbox.exe v1.2.0 compilado com sucesso!
+echo [OK] AOToolbox.exe v%VER% compilado com sucesso!
+call "%~dp0Backup.bat" "%VER%"
 endlocal

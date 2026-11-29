@@ -406,7 +406,7 @@ namespace AOToolbox.Shell
             });
             main.Children.Add(new TextBlock
             {
-                Text = "Atalhos globais: F5 atualiza os preços ao vivo da aba aberta  •  Ctrl+F foca a barra de busca  •  Ctrl+1 a Ctrl+5 alterna entre as ferramentas  •  Clique em qualquer cabeçalho de tabela para ordenar de A–Z ou Z–A.",
+                Text = "Atalhos globais: F5 atualiza os preços ao vivo da aba aberta  •  Ctrl+F foca a barra de busca  •  Ctrl+1 a Ctrl+5 alterna entre as ferramentas  •  Clique em qualquer cabeçalho de coluna para abrir as opções de Ordenar (A→Z ou Z→A) e Filtrar por Texto/Valores.",
                 FontSize = 12.5,
                 Foreground = UiTheme.TextMutedBrush,
                 TextWrapping = TextWrapping.Wrap,

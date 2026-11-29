@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using AOToolbox.Core;
+using AOToolbox.Modules.RoutePlanner;
 
 namespace AOToolbox.Modules.CaerleonAdvisor
 {
@@ -39,19 +40,20 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             _historyCache = new ConcurrentDictionary<string, Tuple<DateTime, HistoryStats>>(StringComparer.OrdinalIgnoreCase);
         }
 
-        public static int GetRedZonesForCity(string city)
+        public static string FormatMarketLabel(string market)
         {
-            if (string.IsNullOrEmpty(city)) return 3;
-            switch (city.Trim().ToLowerInvariant())
-            {
-                case "martlock": return 2;
-                case "bridgewatch": return 2;
-                case "fort sterling": return 2;
-                case "lymhurst": return 3;
-                case "thetford": return 3;
-                case "brecilien": return 3;
-                default: return 3;
-            }
+            if (string.Equals(market, "Black Market", StringComparison.OrdinalIgnoreCase))
+                return "Mercado Negro (NPC)";
+            if (string.Equals(market, "Caerleon", StringComparison.OrdinalIgnoreCase))
+                return "Mercado de Caerleon";
+            return "Mercado de " + (market ?? "");
+        }
+
+        public static string GetPhysicalCityForMarket(string market)
+        {
+            if (string.Equals(market, "Black Market", StringComparison.OrdinalIgnoreCase))
+                return "Caerleon";
+            return market ?? "Caerleon";
         }
 
         public AnalyzeResponse Analyze(AnalyzeRequest req)
@@ -67,7 +69,9 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 resp.Budget = req.Budget;
                 resp.SelectedRouteMode = req.RouteMode;
 
-                bool bmOnly = string.Equals(req.TargetMarket, "black_market", StringComparison.OrdinalIgnoreCase);
+                bool bmOnly = req.DestMarkets.Length == 1 &&
+                              string.Equals(req.DestMarkets[0], "Black Market", StringComparison.OrdinalIgnoreCase);
+
                 List<CatalogItem> items = _catalog.QueryItems(req.Categories, req.Tiers, req.Enchants, bmOnly);
                 resp.ScannedItemCount = items.Count;
 
@@ -80,30 +84,26 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                     return resp;
                 }
 
+                HashSet<string> locSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 List<string> locations = new List<string>();
                 for (int i = 0; i < req.OriginCities.Length; i++)
                 {
-                    if (!string.IsNullOrWhiteSpace(req.OriginCities[i]))
-                    {
-                        locations.Add(req.OriginCities[i].Trim());
-                    }
+                    string c = (req.OriginCities[i] ?? "").Trim();
+                    if (!string.IsNullOrEmpty(c) && locSet.Add(c)) locations.Add(c);
                 }
-
-                bool includeBm = string.Equals(req.TargetMarket, "black_market", StringComparison.OrdinalIgnoreCase) ||
-                                 string.Equals(req.TargetMarket, "both", StringComparison.OrdinalIgnoreCase);
-                bool includeCaerleon = string.Equals(req.TargetMarket, "caerleon", StringComparison.OrdinalIgnoreCase) ||
-                                       string.Equals(req.TargetMarket, "both", StringComparison.OrdinalIgnoreCase);
-
-                if (includeBm && !locations.Contains("Black Market")) locations.Add("Black Market");
-                if (includeCaerleon && !locations.Contains("Caerleon")) locations.Add("Caerleon");
+                for (int i = 0; i < req.DestMarkets.Length; i++)
+                {
+                    string m = (req.DestMarkets[i] ?? "").Trim();
+                    if (!string.IsNullOrEmpty(m) && locSet.Add(m)) locations.Add(m);
+                }
 
                 bool usedCache;
                 List<RawPriceRecord> rawPrices = FetchPricesBatched(items, locations, req.Qualities, req.ForceRefresh, out usedCache);
                 resp.UsedCachedPrices = usedCache;
                 resp.RawPriceRecordsCount = rawPrices.Count;
 
-                List<OpportunityResult> candidates = ComputeCandidateOpportunities(req, rawPrices, includeBm, includeCaerleon);
-                EnrichWithHistoryAndScore(candidates, includeBm, includeCaerleon);
+                List<OpportunityResult> candidates = ComputeCandidateOpportunities(req, rawPrices);
+                EnrichWithHistoryAndScore(candidates, req.DestMarkets);
 
                 if (string.Equals(req.SellMode, "best", StringComparison.OrdinalIgnoreCase))
                 {
@@ -121,36 +121,34 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
                 resp.TotalOpportunities = candidates.Count;
 
-                List<CityPlanSummary> cityPlans = new List<CityPlanSummary>();
-                for (int c = 0; c < req.OriginCities.Length; c++)
-                {
-                    string city = req.OriginCities[c];
-                    List<OpportunityResult> cityOpps = candidates
-                        .Where(o => string.Equals(o.OriginCity, city, StringComparison.OrdinalIgnoreCase))
-                        .ToList();
-                    cityPlans.Add(BuildPortfolioPlan(city, GetRedZonesForCity(city), cityOpps, req));
-                }
-
-                cityPlans.Sort((a, b) =>
-                {
-                    int cmp = b.ExpectedNetProfit.CompareTo(a.ExpectedNetProfit);
-                    if (cmp != 0) return cmp;
-                    return a.RedZones.CompareTo(b.RedZones);
-                });
-                resp.SingleCityComparison = cityPlans;
+                string stripHeading;
+                List<CityPlanSummary> routePlans = BuildComparisonPlans(candidates, req, out stripHeading);
+                resp.ComparisonStripHeading = stripHeading;
+                resp.SingleCityComparison = routePlans;
 
                 if (string.Equals(req.RouteMode, "multi_city", StringComparison.OrdinalIgnoreCase))
                 {
-                    resp.RecommendedPlan = BuildPortfolioPlan("Multi-Cidades (Todas Selecionadas)", 3, candidates, req);
+                    int maxRed = 0;
+                    int maxJumps = 0;
+                    CityPlanSummary multiPlan = BuildPortfolioPlan("Multi-Rotas (Lucro Máximo Geral)", "", "", 0, 0, candidates, req);
+                    for (int i = 0; i < multiPlan.Items.Count; i++)
+                    {
+                        OpportunityResult o = multiPlan.Items[i].Opportunity;
+                        if (o.RedZonesToCross > maxRed) maxRed = o.RedZonesToCross;
+                        maxJumps += o.TotalJumps;
+                    }
+                    multiPlan.RedZones = maxRed;
+                    multiPlan.TotalJumps = maxJumps;
+                    resp.RecommendedPlan = multiPlan;
                 }
                 else
                 {
-                    resp.RecommendedPlan = cityPlans.Count > 0
-                        ? cityPlans[0]
+                    resp.RecommendedPlan = routePlans.Count > 0
+                        ? routePlans[0]
                         : new CityPlanSummary { City = "Nenhuma", RemainingBudget = req.Budget };
                 }
 
-                resp.Opportunities = candidates.Take(250).ToList();
+                resp.Opportunities = candidates.Take(350).ToList();
                 resp.Ok = true;
             }
             catch (Exception ex)
@@ -164,17 +162,145 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             return resp;
         }
 
+        private static List<CityPlanSummary> BuildComparisonPlans(
+            List<OpportunityResult> candidates,
+            AnalyzeRequest req,
+            out string heading)
+        {
+            List<CityPlanSummary> plans = new List<CityPlanSummary>();
+
+            if (req.SameCityOnly)
+            {
+                heading = "Comparativo de Flip Local na Mesma Cidade (sem viagem — clique para filtrar o carrinho):";
+                for (int i = 0; i < req.OriginCities.Length; i++)
+                {
+                    string city = req.OriginCities[i];
+                    List<OpportunityResult> sub = candidates.Where(o =>
+                        string.Equals(o.OriginCity, city, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(GetPhysicalCityForMarket(o.DestMarket), city, StringComparison.OrdinalIgnoreCase)).ToList();
+                    plans.Add(BuildPortfolioPlan(city + " (Local)", city, city, 0, 0, sub, req));
+                }
+            }
+            else if (req.OriginCities.Length == 1 && req.DestMarkets.Length > 1)
+            {
+                string orig = req.OriginCities[0];
+                heading = "Comparativo por Destino comprando em " + orig + " (clique para ver o carrinho e abrir a rota):";
+
+                // Group Black Market + Caerleon together OR show each selected destination market!
+                // Showing each distinct physical destination city (with Caerleon combining BM+Caerleon if both selected, or individual markets)
+                for (int d = 0; d < req.DestMarkets.Length; d++)
+                {
+                    string dm = req.DestMarkets[d];
+                    int jumps;
+                    int reds;
+                    RoyalContinentGraph.Shared.GetCityPairMetrics(orig, dm, out jumps, out reds);
+                    string shortDest = string.Equals(dm, "Black Market", StringComparison.OrdinalIgnoreCase) ? "Mercado Negro" : dm;
+                    List<OpportunityResult> sub = candidates.Where(o =>
+                        string.Equals(o.OriginCity, orig, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(o.DestMarket, dm, StringComparison.OrdinalIgnoreCase)).ToList();
+                    plans.Add(BuildPortfolioPlan(orig + " → " + shortDest, orig, dm, jumps, reds, sub, req));
+                }
+            }
+            else
+            {
+                // Group by single-trip physical route: (OriginCity -> PhysicalDestCity)
+                // Note: if going to Caerleon, one trip carries both Black Market and Caerleon items!
+                HashSet<string> destPhysSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                List<string> destPhysCities = new List<string>();
+                for (int d = 0; d < req.DestMarkets.Length; d++)
+                {
+                    string phys = GetPhysicalCityForMarket(req.DestMarkets[d]);
+                    if (destPhysSet.Add(phys)) destPhysCities.Add(phys);
+                }
+
+                if (destPhysCities.Count == 1)
+                {
+                    string targetPhys = destPhysCities[0];
+                    heading = "Comparativo por Cidade de Compra rumo a " + targetPhys + " (clique em um card para selecionar a rota):";
+                    for (int c = 0; c < req.OriginCities.Length; c++)
+                    {
+                        string orig = req.OriginCities[c];
+                        int jumps;
+                        int reds;
+                        RoyalContinentGraph.Shared.GetCityPairMetrics(orig, targetPhys, out jumps, out reds);
+                        List<OpportunityResult> sub = candidates.Where(o =>
+                            string.Equals(o.OriginCity, orig, StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(GetPhysicalCityForMarket(o.DestMarket), targetPhys, StringComparison.OrdinalIgnoreCase)).ToList();
+                        plans.Add(BuildPortfolioPlan(orig + " → " + targetPhys, orig, targetPhys, jumps, reds, sub, req));
+                    }
+                }
+                else
+                {
+                    heading = "Melhores Rotas Diretas Cidade → Destino (clique em um card para focar naquela viagem única):";
+                    List<CityPlanSummary> allPairs = new List<CityPlanSummary>();
+                    for (int c = 0; c < req.OriginCities.Length; c++)
+                    {
+                        string orig = req.OriginCities[c];
+                        for (int d = 0; d < destPhysCities.Count; d++)
+                        {
+                            string destPhys = destPhysCities[d];
+                            if (!req.AllowSameCityFlip && string.Equals(orig, destPhys, StringComparison.OrdinalIgnoreCase))
+                                continue;
+
+                            List<OpportunityResult> sub = candidates.Where(o =>
+                                string.Equals(o.OriginCity, orig, StringComparison.OrdinalIgnoreCase) &&
+                                string.Equals(GetPhysicalCityForMarket(o.DestMarket), destPhys, StringComparison.OrdinalIgnoreCase)).ToList();
+                            if (sub.Count == 0) continue;
+
+                            int jumps;
+                            int reds;
+                            RoyalContinentGraph.Shared.GetCityPairMetrics(orig, destPhys, out jumps, out reds);
+                            string label = string.Equals(orig, destPhys, StringComparison.OrdinalIgnoreCase)
+                                ? (orig + " (Local)")
+                                : (orig + " → " + destPhys);
+                            allPairs.Add(BuildPortfolioPlan(label, orig, destPhys, jumps, reds, sub, req));
+                        }
+                    }
+
+                    allPairs.Sort((a, b) =>
+                    {
+                        int cmp = b.ExpectedNetProfit.CompareTo(a.ExpectedNetProfit);
+                        if (cmp != 0) return cmp;
+                        return a.RedZones.CompareTo(b.RedZones);
+                    });
+
+                    plans = allPairs.Take(6).ToList();
+                    return plans;
+                }
+            }
+
+            plans.Sort((a, b) =>
+            {
+                int cmp = b.ExpectedNetProfit.CompareTo(a.ExpectedNetProfit);
+                if (cmp != 0) return cmp;
+                return a.RedZones.CompareTo(b.RedZones);
+            });
+            return plans;
+        }
+
         private static void NormalizeRequest(AnalyzeRequest req)
         {
             if (req.Budget < 0) req.Budget = 0;
             if (string.IsNullOrEmpty(req.BuyMode)) req.BuyMode = "instant";
             if (string.IsNullOrEmpty(req.SellMode)) req.SellMode = "best";
-            if (string.IsNullOrEmpty(req.TargetMarket)) req.TargetMarket = "black_market";
             if (string.IsNullOrEmpty(req.RouteMode)) req.RouteMode = "single_city";
             if (req.OriginCities == null || req.OriginCities.Length == 0)
             {
                 req.OriginCities = new string[] { "Martlock", "Bridgewatch", "Fort Sterling", "Lymhurst", "Thetford" };
             }
+
+            if (req.DestMarkets == null || req.DestMarkets.Length == 0)
+            {
+                if (string.Equals(req.TargetMarket, "black_market", StringComparison.OrdinalIgnoreCase))
+                    req.DestMarkets = new string[] { "Black Market" };
+                else if (string.Equals(req.TargetMarket, "caerleon", StringComparison.OrdinalIgnoreCase))
+                    req.DestMarkets = new string[] { "Caerleon" };
+                else if (string.Equals(req.TargetMarket, "both", StringComparison.OrdinalIgnoreCase))
+                    req.DestMarkets = new string[] { "Black Market", "Caerleon" };
+                else
+                    req.DestMarkets = new string[] { "Black Market", "Caerleon", "Martlock", "Bridgewatch", "Fort Sterling", "Lymhurst", "Thetford" };
+            }
+
             if (req.Tiers == null || req.Tiers.Length == 0) req.Tiers = new int[] { 4, 5, 6, 7, 8 };
             if (req.Enchants == null || req.Enchants.Length == 0) req.Enchants = new int[] { 0, 1, 2, 3 };
             if (req.Qualities == null || req.Qualities.Length == 0) req.Qualities = new int[] { 1, 2, 3 };
@@ -268,14 +394,18 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
         private List<OpportunityResult> ComputeCandidateOpportunities(
             AnalyzeRequest req,
-            List<RawPriceRecord> rawPrices,
-            bool includeBm,
-            bool includeCaerleon)
+            List<RawPriceRecord> rawPrices)
         {
             double taxRate = req.HasPremium ? 0.04 : 0.08;
             double setupRate = 0.025;
             double maxAgeMinutes = req.MaxAgeHours * 60.0;
             HashSet<string> originSet = new HashSet<string>(req.OriginCities, StringComparer.OrdinalIgnoreCase);
+            HashSet<string> destSet = new HashSet<string>(req.DestMarkets, StringComparer.OrdinalIgnoreCase);
+
+            bool forceAllowSame = req.SameCityOnly ||
+                                  req.AllowSameCityFlip ||
+                                  (req.OriginCities.Length == 1 && req.DestMarkets.Length == 1 &&
+                                   string.Equals(req.OriginCities[0], req.DestMarkets[0], StringComparison.OrdinalIgnoreCase));
 
             Dictionary<string, List<RawPriceRecord>> byItem = new Dictionary<string, List<RawPriceRecord>>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < rawPrices.Count; i++)
@@ -308,10 +438,12 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 {
                     RawPriceRecord rec = records[i];
                     if (originSet.Contains(rec.city)) origins.Add(rec);
-                    if (includeBm && meta.BlackMarketEligible && string.Equals(rec.city, "Black Market", StringComparison.OrdinalIgnoreCase))
+                    if (destSet.Contains(rec.city))
+                    {
+                        if (string.Equals(rec.city, "Black Market", StringComparison.OrdinalIgnoreCase) && !meta.BlackMarketEligible)
+                            continue;
                         destinations.Add(rec);
-                    else if (includeCaerleon && string.Equals(rec.city, "Caerleon", StringComparison.OrdinalIgnoreCase))
-                        destinations.Add(rec);
+                    }
                 }
 
                 if (origins.Count == 0 || destinations.Count == 0) continue;
@@ -339,6 +471,11 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                     {
                         RawPriceRecord dest = destinations[d];
                         bool isBlackMarket = string.Equals(dest.city, "Black Market", StringComparison.OrdinalIgnoreCase);
+                        bool exactSameMarket = string.Equals(orig.city, dest.city, StringComparison.OrdinalIgnoreCase);
+                        bool samePhysCity = string.Equals(orig.city, GetPhysicalCityForMarket(dest.city), StringComparison.OrdinalIgnoreCase);
+
+                        if (req.SameCityOnly && !samePhysCity) continue;
+                        if (!forceAllowSame && exactSameMarket) continue;
 
                         if (string.Equals(req.SellMode, "instant", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(req.SellMode, "best", StringComparison.OrdinalIgnoreCase))
@@ -373,6 +510,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                         {
                             if (orig.quality == dest.quality && dest.sell_price_min > 2)
                             {
+                                // Note: if exactSameMarket and actualBuyMethod == "instant", sell_price_min - 1 cannot exceed sell_price_min
                                 int sellAge = ParseUtcAgeMinutes(dest.sell_price_min_date);
                                 if (sellAge >= 0 && sellAge <= maxAgeMinutes)
                                 {
@@ -480,8 +618,10 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             double roi,
             long budget)
         {
-            bool isBm = string.Equals(dest.city, "Black Market", StringComparison.OrdinalIgnoreCase);
             int maxUnits = (budget > 0 && unitBuyCost > 0) ? (int)Math.Min(9999L, budget / unitBuyCost) : 0;
+            int totalJumps;
+            int redZones;
+            RoyalContinentGraph.Shared.GetCityPairMetrics(orig.city, dest.city, out totalJumps, out redZones);
 
             return new OpportunityResult
             {
@@ -500,7 +640,8 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 SellQuality = dest.quality,
                 SellQualityName = CatalogManager.GetQualityLabel(dest.quality),
                 OriginCity = orig.city,
-                RedZonesToCross = GetRedZonesForCity(orig.city),
+                TotalJumps = totalJumps,
+                RedZonesToCross = redZones,
                 BuyMethod = buyMethod,
                 BuyMethodLabel = buyMethod == "instant" ? "Compra Instantânea" : "Pedido de Compra",
                 RawBuyPrice = rawBuyPrice,
@@ -508,7 +649,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 UnitBuyCost = unitBuyCost,
                 BuyAgeMinutes = buyAgeMin,
                 DestMarket = dest.city,
-                DestMarketLabel = isBm ? "Mercado Negro (NPC)" : "Mercado de Caerleon",
+                DestMarketLabel = FormatMarketLabel(dest.city),
                 SellMethod = sellMethod,
                 SellMethodLabel = sellMethod == "instant" ? "Venda Instantânea" : "Pedido de Venda",
                 RawSellPrice = rawSellPrice,
@@ -523,7 +664,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             };
         }
 
-        private void EnrichWithHistoryAndScore(List<OpportunityResult> candidates, bool includeBm, bool includeCaerleon)
+        private void EnrichWithHistoryAndScore(List<OpportunityResult> candidates, string[] destMarkets)
         {
             if (candidates.Count == 0) return;
 
@@ -531,10 +672,10 @@ namespace AOToolbox.Modules.CaerleonAdvisor
                 .OrderByDescending(c => (c.SellMethod == "instant" ? 1.35 : 1.0) * Math.Min(c.RoiPercent, 150.0) * Math.Log10(Math.Max(10, c.UnitNetProfit)))
                 .Select(c => c.ItemId)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Take(140)
+                .Take(130)
                 .ToList();
 
-            FetchHistoryForItems(topItemIds, includeBm, includeCaerleon);
+            FetchHistoryForItems(topItemIds, destMarkets);
 
             for (int i = 0; i < candidates.Count; i++)
             {
@@ -551,14 +692,17 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             }
         }
 
-        private void FetchHistoryForItems(List<string> itemIds, bool includeBm, bool includeCaerleon)
+        private void FetchHistoryForItems(List<string> itemIds, string[] destMarkets)
         {
+            if (destMarkets == null || destMarkets.Length == 0) return;
+            string marketsSig = string.Join(",", destMarkets.OrderBy(m => m, StringComparer.OrdinalIgnoreCase));
+
             List<string> uncached = new List<string>();
             DateTime now = DateTime.UtcNow;
 
             for (int i = 0; i < itemIds.Count; i++)
             {
-                string markerKey = "ITEM_LOADED|" + itemIds[i] + "|" + includeBm + "|" + includeCaerleon;
+                string markerKey = "ITEM_LOADED|" + itemIds[i] + "|" + marketsSig;
                 Tuple<DateTime, HistoryStats> entry;
                 if (!_historyCache.TryGetValue(markerKey, out entry) || (now - entry.Item1).TotalMinutes > 15)
                 {
@@ -568,10 +712,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
             if (uncached.Count == 0) return;
 
-            List<string> locs = new List<string>();
-            if (includeBm) locs.Add("Black Market");
-            if (includeCaerleon) locs.Add("Caerleon");
-            string locParam = string.Join(",", locs.Select(Uri.EscapeDataString));
+            string locParam = string.Join(",", destMarkets.Select(Uri.EscapeDataString));
             string startDate = DateTime.UtcNow.AddDays(-7).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             string querySuffix = string.Format(".json?locations={0}&date={1}&time-scale=24", locParam, startDate);
 
@@ -593,47 +734,56 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             }
             if (batch.Count > 0) urls.Add(AmericasHistoryBaseUrl + string.Join(",", batch) + querySuffix);
 
+            SemaphoreSlim sem = new SemaphoreSlim(MaxParallelRequests);
             List<Task> tasks = new List<Task>();
             for (int u = 0; u < urls.Count; u++)
             {
                 string url = urls[u];
                 tasks.Add(Task.Run(async () =>
                 {
-                    List<RawHistoryRecord> records = await FetchJsonListWithRetry<RawHistoryRecord>(url).ConfigureAwait(false);
-                    if (records == null) return;
-
-                    Dictionary<string, List<HistoryPoint>> exactPts = new Dictionary<string, List<HistoryPoint>>(StringComparer.OrdinalIgnoreCase);
-                    Dictionary<string, List<HistoryPoint>> anyQualPts = new Dictionary<string, List<HistoryPoint>>(StringComparer.OrdinalIgnoreCase);
-
-                    for (int r = 0; r < records.Count; r++)
+                    await sem.WaitAsync().ConfigureAwait(false);
+                    try
                     {
-                        RawHistoryRecord rec = records[r];
-                        if (rec == null || string.IsNullOrEmpty(rec.item_id) || string.IsNullOrEmpty(rec.location) || rec.data == null) continue;
+                        List<RawHistoryRecord> records = await FetchJsonListWithRetry<RawHistoryRecord>(url).ConfigureAwait(false);
+                        if (records == null) return;
 
-                        string exactKey = string.Format("{0}|{1}|{2}", rec.item_id, rec.location, rec.quality);
-                        List<HistoryPoint> list1;
-                        if (!exactPts.TryGetValue(exactKey, out list1))
-                        {
-                            list1 = new List<HistoryPoint>();
-                            exactPts[exactKey] = list1;
-                        }
-                        list1.AddRange(rec.data);
+                        Dictionary<string, List<HistoryPoint>> exactPts = new Dictionary<string, List<HistoryPoint>>(StringComparer.OrdinalIgnoreCase);
+                        Dictionary<string, List<HistoryPoint>> anyQualPts = new Dictionary<string, List<HistoryPoint>>(StringComparer.OrdinalIgnoreCase);
 
-                        string anyKey = string.Format("{0}|{1}|ANY", rec.item_id, rec.location);
-                        List<HistoryPoint> list2;
-                        if (!anyQualPts.TryGetValue(anyKey, out list2))
+                        for (int r = 0; r < records.Count; r++)
                         {
-                            list2 = new List<HistoryPoint>();
-                            anyQualPts[anyKey] = list2;
+                            RawHistoryRecord rec = records[r];
+                            if (rec == null || string.IsNullOrEmpty(rec.item_id) || string.IsNullOrEmpty(rec.location) || rec.data == null) continue;
+
+                            string exactKey = string.Format("{0}|{1}|{2}", rec.item_id, rec.location, rec.quality);
+                            List<HistoryPoint> list1;
+                            if (!exactPts.TryGetValue(exactKey, out list1))
+                            {
+                                list1 = new List<HistoryPoint>();
+                                exactPts[exactKey] = list1;
+                            }
+                            list1.AddRange(rec.data);
+
+                            string anyKey = string.Format("{0}|{1}|ANY", rec.item_id, rec.location);
+                            List<HistoryPoint> list2;
+                            if (!anyQualPts.TryGetValue(anyKey, out list2))
+                            {
+                                list2 = new List<HistoryPoint>();
+                                anyQualPts[anyKey] = list2;
+                            }
+                            list2.AddRange(rec.data);
                         }
-                        list2.AddRange(rec.data);
+
+                        DateTime stamp = DateTime.UtcNow;
+                        foreach (KeyValuePair<string, List<HistoryPoint>> kv in exactPts)
+                            _historyCache[kv.Key] = Tuple.Create(stamp, ComputeStatsFromPoints(kv.Value));
+                        foreach (KeyValuePair<string, List<HistoryPoint>> kv in anyQualPts)
+                            _historyCache[kv.Key] = Tuple.Create(stamp, ComputeStatsFromPoints(kv.Value));
                     }
-
-                    DateTime stamp = DateTime.UtcNow;
-                    foreach (KeyValuePair<string, List<HistoryPoint>> kv in exactPts)
-                        _historyCache[kv.Key] = Tuple.Create(stamp, ComputeStatsFromPoints(kv.Value));
-                    foreach (KeyValuePair<string, List<HistoryPoint>> kv in anyQualPts)
-                        _historyCache[kv.Key] = Tuple.Create(stamp, ComputeStatsFromPoints(kv.Value));
+                    finally
+                    {
+                        sem.Release();
+                    }
                 }));
             }
 
@@ -643,10 +793,12 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             HistoryStats emptyLoaded = new HistoryStats { Loaded = true };
             for (int i = 0; i < uncached.Count; i++)
             {
-                string markerKey = "ITEM_LOADED|" + uncached[i] + "|" + includeBm + "|" + includeCaerleon;
+                string markerKey = "ITEM_LOADED|" + uncached[i] + "|" + marketsSig;
                 _historyCache[markerKey] = Tuple.Create(doneStamp, emptyLoaded);
-                if (includeBm) _historyCache.TryAdd(string.Format("{0}|Black Market|ANY", uncached[i]), Tuple.Create(doneStamp, emptyLoaded));
-                if (includeCaerleon) _historyCache.TryAdd(string.Format("{0}|Caerleon|ANY", uncached[i]), Tuple.Create(doneStamp, emptyLoaded));
+                for (int m = 0; m < destMarkets.Length; m++)
+                {
+                    _historyCache.TryAdd(string.Format("{0}|{1}|ANY", uncached[i], destMarkets[m]), Tuple.Create(doneStamp, emptyLoaded));
+                }
             }
         }
 
@@ -759,9 +911,9 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             double volumeFactor = opp.HistoryChecked
                 ? Math.Min(1.55, 0.55 + Math.Log10(1.0 + opp.AvgDailyVolume) * 0.45)
                 : 0.75;
-            double routeBonus = opp.RedZonesToCross <= 2 ? 1.08 : 1.0;
+            double safetyBonus = opp.RedZonesToCross == 0 ? 1.15 : (opp.RedZonesToCross <= 3 ? 1.04 : 0.96);
 
-            opp.Score = Math.Round(roiFactor * profitPerSlotFactor * instantBonus * freshnessFactor * volumeFactor * routeBonus, 2);
+            opp.Score = Math.Round(roiFactor * profitPerSlotFactor * instantBonus * freshnessFactor * volumeFactor * safetyBonus, 2);
             if (opp.IsSuspicious) opp.Score *= 0.02;
         }
 
@@ -787,14 +939,20 @@ namespace AOToolbox.Modules.CaerleonAdvisor
         }
 
         private static CityPlanSummary BuildPortfolioPlan(
-            string labelCity,
+            string labelTitle,
+            string primaryOrigin,
+            string primaryDest,
+            int totalJumps,
             int redZones,
             List<OpportunityResult> pool,
             AnalyzeRequest req)
         {
             CityPlanSummary summary = new CityPlanSummary
             {
-                City = labelCity,
+                City = labelTitle,
+                PrimaryOriginCity = primaryOrigin,
+                PrimaryDestMarket = primaryDest,
+                TotalJumps = totalJumps,
                 RedZones = redZones,
                 RemainingBudget = req.Budget
             };

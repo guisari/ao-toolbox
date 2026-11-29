@@ -20,6 +20,7 @@ namespace AOToolbox
         public static int Main(string[] args)
         {
             ConfigureNetwork();
+            UiControls.InitializeGlobalColumnMenus();
 
             string exeDir = AppDomain.CurrentDomain.BaseDirectory;
             DirectoryInfo dirInfo = new DirectoryInfo(exeDir);
@@ -85,17 +86,22 @@ namespace AOToolbox
                     };
                     services.OpenRouteInMap(testRouteReq);
 
-                    RoyalContinentGraph gTest = new RoyalContinentGraph();
-                    ComputedRouteResult rUnderway = gTest.ComputeRoute("Martlock", null, "Caerleon", "underway", 1500000);
-                    ComputedRouteResult rSafeRing = gTest.ComputeRoute("Thetford", new string[] { "Martlock", "Bridgewatch" }, "Lymhurst", "safe_only", 5000000);
-                    if (!rUnderway.Found || !rSafeRing.Found || rSafeRing.RedZonesCount != 0)
+                    RoyalContinentGraph gTest = RoyalContinentGraph.Shared;
+                    ComputedRouteResult rFsCaer = gTest.ComputeRoute("Fort Sterling", null, "Caerleon", "underway", 1500000);
+                    ComputedRouteResult rSafeRing = gTest.ComputeRoute("Fort Sterling", null, "Lymhurst", "safe_only", 5000000);
+                    if (!rFsCaer.Found || !rSafeRing.Found || rSafeRing.RedZonesCount != 0)
                     {
                         throw new InvalidOperationException("Route planner validation failed.");
                     }
+                    // Ensure Fort Sterling does NOT jump directly to Cairn Fidair
+                    if (rFsCaer.Nodes.Count > 1 && string.Equals(rFsCaer.Nodes[1].Name, "Cairn Fidair", StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException("Invalid direct edge Fort Sterling -> Cairn Fidair detected!");
+                    }
 
                     File.WriteAllText(Path.Combine(baseDir, "cache", "smoke_ok.txt"),
-                        string.Format("OK | Version={0} | Modules={1} | Zones={2} | MartlockCaerJumps={3} | SafeRingRed={4} | Catalog={5}",
-                            AppVersion.Version, modules.Count, gTest.AllNodes.Count, rUnderway.TotalJumps, rSafeRing.RedZonesCount, catalog.Count));
+                        string.Format("OK | Version={0} | Modules={1} | OfficialZones={2} | FsStep2={3} | SafeFsLymJumps={4} | Catalog={5}",
+                            AppVersion.Version, modules.Count, gTest.AllNodes.Count, rFsCaer.Nodes[1].Name, rSafeRing.TotalJumps, catalog.Count));
                     return 0;
                 }
                 catch (Exception ex)
