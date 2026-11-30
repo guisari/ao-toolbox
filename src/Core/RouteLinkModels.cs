@@ -21,7 +21,7 @@ namespace AOToolbox.Core
             OriginCity = "Martlock";
             Waypoints = new List<string>();
             DestinationCity = "Caerleon";
-            PreferredStrategy = "underway";
+            PreferredStrategy = "shortest";
             SourceModuleId = "";
             SourceTitle = "";
         }

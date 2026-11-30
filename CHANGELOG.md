@@ -2,6 +2,14 @@
 
 Todas as mudanças notáveis do projeto **AO Toolbox** serão documentadas neste arquivo.
 
+## [1.4.1] - 2026-11-30
+
+### Corrigido & Melhorado
+- **Cálculo Estrito de Rota Mais Curta (Menor Nº de Mapas):**
+  - Ajustado o algoritmo Dijkstra em `RoyalContinentGraph` para minimizar matematicamente o número exato de saltos de mapa (`1.0` por transição), usando segurança e alinhamento geométrico exclusivamente como desempate entre caminhos de mesmo tamanho (ex.: *Thetford → Caerleon* reduzido de 11 para **7 saltos**, *Fort Sterling → Caerleon* reduzido de 8 para **6 saltos**, *Lymhurst → Caerleon* reduzido de 8 para **7 saltos**).
+  - Definida a estratégia **`Mais Curta (Menor Nº de Mapas — Padrão)`** como padrão em todo o Mapa Interativo, atalhos rápidos e botões `🗺` do Planejador de Marketflip (com migração automática de preferências salvas anteriormente), mantendo modos opcionais para *100% Segura* e *Menor Exposição Vermelha*.
+- **Backup Automático:** Versão `v1.4.1` arquivada automaticamente em `backups/v1.4.1/`.
+
 ## [1.4.0] - 2026-11-29
 
 ### Melhorado & Adicionado

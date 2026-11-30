@@ -1,6 +1,6 @@
 # ⚔️ AO Toolbox
 
-![Version](https://img.shields.io/badge/version-1.4.0-f0b429)
+![Version](https://img.shields.io/badge/version-1.4.1-f0b429)
 ![License](https://img.shields.io/badge/license-MIT-34d399)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-60a5fa)
 ![Server](https://img.shields.io/badge/Albion%20Server-Americas%20(West)-ef4444)

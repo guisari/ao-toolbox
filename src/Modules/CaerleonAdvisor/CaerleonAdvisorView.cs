@@ -1558,7 +1558,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
             {
                 OriginCity = opp.OriginCity,
                 DestinationCity = destPhys,
-                PreferredStrategy = safeRoute ? "safe_only" : "underway",
+                PreferredStrategy = safeRoute ? "safe_only" : "shortest",
                 CargoValueSilver = Math.Max(opp.UnitBuyCost, FormatHelpers.ParseLongDigits(_txtBudget.Text, 1500000L)),
                 ExpectedProfitSilver = opp.UnitNetProfit,
                 CargoUnits = 1,
@@ -1614,7 +1614,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
                 req.DestinationCity = mainDest;
                 bool isSafe = plan.RedZones == 0 && !string.Equals(mainDest, "Caerleon", StringComparison.OrdinalIgnoreCase);
-                req.PreferredStrategy = isSafe ? "safe_only" : "underway";
+                req.PreferredStrategy = isSafe ? "safe_only" : "shortest";
                 req.CargoValueSilver = plan.TotalInvested > 0 ? plan.TotalInvested : fallbackBudget;
                 req.ExpectedProfitSilver = plan.ExpectedNetProfit;
                 req.CargoUnits = plan.TotalUnits;
@@ -1631,7 +1631,7 @@ namespace AOToolbox.Modules.CaerleonAdvisor
 
                 req.OriginCity = defaultOrigin;
                 req.DestinationCity = "Caerleon";
-                req.PreferredStrategy = "underway";
+                req.PreferredStrategy = "shortest";
                 req.CargoValueSilver = fallbackBudget;
                 req.SourceTitle = string.Format("Marketflip • {0} → Caerleon", defaultOrigin);
             }

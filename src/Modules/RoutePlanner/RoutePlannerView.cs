@@ -23,7 +23,7 @@ namespace AOToolbox.Modules.RoutePlanner
         {
             Origin = "Martlock";
             Destination = "Caerleon";
-            Strategy = "underway";
+            Strategy = "shortest";
             CargoSilver = 1500000;
             Waypoints = new string[0];
         }
@@ -116,7 +116,7 @@ namespace AOToolbox.Modules.RoutePlanner
             {
                 Origin = GetComboVal(_cmbOrigin, "Martlock"),
                 Destination = GetComboVal(_cmbDest, "Caerleon"),
-                Strategy = GetComboVal(_cmbStrategy, "underway"),
+                Strategy = GetComboVal(_cmbStrategy, "shortest"),
                 CargoSilver = FormatHelpers.ParseLongDigits(_txtCargoValue.Text, 1500000L),
                 Waypoints = _waypoints.ToArray()
             };
@@ -373,10 +373,10 @@ namespace AOToolbox.Modules.RoutePlanner
             routeStack.Children.Add(CreateLabel("Modo / Estratégia de Trajeto", 9));
             _cmbStrategy = CreateCombo(new RouteComboItem[]
             {
-                new RouteComboItem { Value = "underway", Label = "Recomendada p/ Caerleon (Subterrâneo)" },
-                new RouteComboItem { Value = "safest_surface", Label = "Superfície Anti-Gank (Evita Gargalos)" },
-                new RouteComboItem { Value = "shortest", Label = "Mais Curta / Rápida (Menor Tempo)" },
-                new RouteComboItem { Value = "safe_only", Label = "100% Segura (Só Zonas Azuis/Amarelas)" }
+                new RouteComboItem { Value = "shortest", Label = "Mais Curta (Menor Nº de Mapas — Padrão)" },
+                new RouteComboItem { Value = "safe_only", Label = "100% Segura (Só Zonas Azuis e Amarelas)" },
+                new RouteComboItem { Value = "min_red", Label = "Menor Exposição Vermelha (Contorno + Underway)" },
+                new RouteComboItem { Value = "safest_surface", Label = "Superfície Mais Curta (Sem Túneis)" }
             }, 0);
             _cmbStrategy.SelectionChanged += (s, e) => { if (!_suppressAutoCompute) RecalculateRoute(); };
             routeStack.Children.Add(_cmbStrategy);
@@ -390,11 +390,11 @@ namespace AOToolbox.Modules.RoutePlanner
             presetsStack.Children.Add(CreateLabel("Atalhos de Rotas Clássicas", 0));
 
             WrapPanel presetWrap = new WrapPanel();
-            AddPresetBtn(presetWrap, "Martlock → Caerleon", "Martlock", null, "Caerleon", "underway");
-            AddPresetBtn(presetWrap, "Bridgewatch → Caerleon", "Bridgewatch", null, "Caerleon", "underway");
-            AddPresetBtn(presetWrap, "Fort Sterling → Caerleon", "Fort Sterling", null, "Caerleon", "underway");
-            AddPresetBtn(presetWrap, "Lymhurst → Caerleon", "Lymhurst", null, "Caerleon", "underway");
-            AddPresetBtn(presetWrap, "Thetford → Caerleon", "Thetford", null, "Caerleon", "underway");
+            AddPresetBtn(presetWrap, "Martlock → Caerleon", "Martlock", null, "Caerleon", "shortest");
+            AddPresetBtn(presetWrap, "Bridgewatch → Caerleon", "Bridgewatch", null, "Caerleon", "shortest");
+            AddPresetBtn(presetWrap, "Fort Sterling → Caerleon", "Fort Sterling", null, "Caerleon", "shortest");
+            AddPresetBtn(presetWrap, "Lymhurst → Caerleon", "Lymhurst", null, "Caerleon", "shortest");
+            AddPresetBtn(presetWrap, "Thetford → Caerleon", "Thetford", null, "Caerleon", "shortest");
             AddPresetBtn(presetWrap, "Giro 5 Cidades Reais (Seguro)", "Thetford",
                 new string[] { "Martlock", "Bridgewatch", "Lymhurst" }, "Fort Sterling", "safe_only");
 
@@ -861,7 +861,7 @@ namespace AOToolbox.Modules.RoutePlanner
         {
             string orig = GetComboVal(_cmbOrigin, "Martlock");
             string dest = GetComboVal(_cmbDest, "Caerleon");
-            string strat = GetComboVal(_cmbStrategy, "underway");
+            string strat = GetComboVal(_cmbStrategy, "shortest");
             long cargo = FormatHelpers.ParseLongDigits(_txtCargoValue.Text, 1500000L);
 
             _currentResult = _graph.ComputeRoute(orig, _waypoints, dest, strat, cargo);
@@ -886,8 +886,8 @@ namespace AOToolbox.Modules.RoutePlanner
             }
             else if (res.HighChokepointsCount > 0)
             {
-                _lblWarningBanner.Text = "Alerta Tático: este caminho passa por portão vermelho de alto risco de gank (" +
-                    "considere mudar a estratégia para 'Recomendada p/ Caerleon (Subterrâneo)').";
+                _lblWarningBanner.Text = "Atenção: este é o caminho mais curto direto, passando por portão externo de Caerleon. " +
+                    "Se preferir dar uma volta maior para reduzir Zonas Vermelhas, alterne o modo para 'Menor Exposição Vermelha'.";
                 _warningBanner.Visibility = Visibility.Visible;
             }
             else
@@ -1140,7 +1140,10 @@ namespace AOToolbox.Modules.RoutePlanner
             {
                 SelectComboVal(_cmbOrigin, st.Origin);
                 SelectComboVal(_cmbDest, st.Destination);
-                SelectComboVal(_cmbStrategy, st.Strategy);
+                string loadedStrat = (string.IsNullOrEmpty(st.Strategy) || string.Equals(st.Strategy, "underway", StringComparison.OrdinalIgnoreCase))
+                    ? "shortest"
+                    : st.Strategy;
+                SelectComboVal(_cmbStrategy, loadedStrat);
                 if (st.CargoSilver > 0)
                 {
                     _txtCargoValue.Text = st.CargoSilver.ToString("N0", FormatHelpers.PtBr);

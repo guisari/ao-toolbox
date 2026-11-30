@@ -76,7 +76,7 @@ namespace AOToolbox
                         OriginCity = "Lymhurst",
                         Waypoints = new List<string> { "Bridgewatch", "Martlock" },
                         DestinationCity = "Caerleon",
-                        PreferredStrategy = "underway",
+                        PreferredStrategy = "shortest",
                         CargoValueSilver = 2450000,
                         ExpectedProfitSilver = 520000,
                         CargoUnits = 34,
@@ -87,11 +87,23 @@ namespace AOToolbox
                     services.OpenRouteInMap(testRouteReq);
 
                     RoyalContinentGraph gTest = RoyalContinentGraph.Shared;
-                    ComputedRouteResult rFsCaer = gTest.ComputeRoute("Fort Sterling", null, "Caerleon", "underway", 1500000);
+                    ComputedRouteResult rFsCaer = gTest.ComputeRoute("Fort Sterling", null, "Caerleon", "shortest", 1500000);
+                    ComputedRouteResult rMtCaer = gTest.ComputeRoute("Martlock", null, "Caerleon", "shortest", 1500000);
+                    ComputedRouteResult rBwCaer = gTest.ComputeRoute("Bridgewatch", null, "Caerleon", "shortest", 1500000);
+                    ComputedRouteResult rLyCaer = gTest.ComputeRoute("Lymhurst", null, "Caerleon", "shortest", 1500000);
+                    ComputedRouteResult rThCaer = gTest.ComputeRoute("Thetford", null, "Caerleon", "shortest", 1500000);
+                    ComputedRouteResult rThLy = gTest.ComputeRoute("Thetford", null, "Lymhurst", "shortest", 1500000);
                     ComputedRouteResult rSafeRing = gTest.ComputeRoute("Fort Sterling", null, "Lymhurst", "safe_only", 5000000);
-                    if (!rFsCaer.Found || !rSafeRing.Found || rSafeRing.RedZonesCount != 0)
+
+                    if (!rFsCaer.Found || rFsCaer.TotalJumps != 6 ||
+                        !rMtCaer.Found || rMtCaer.TotalJumps != 6 ||
+                        !rBwCaer.Found || rBwCaer.TotalJumps != 7 ||
+                        !rLyCaer.Found || rLyCaer.TotalJumps != 7 ||
+                        !rThCaer.Found || rThCaer.TotalJumps != 7 ||
+                        !rThLy.Found || rThLy.TotalJumps != 10 ||
+                        !rSafeRing.Found || rSafeRing.RedZonesCount != 0 || rSafeRing.TotalJumps != 7)
                     {
-                        throw new InvalidOperationException("Route planner validation failed.");
+                        throw new InvalidOperationException("Shortest route jump count validation failed.");
                     }
                     // Ensure Fort Sterling does NOT jump directly to Cairn Fidair
                     if (rFsCaer.Nodes.Count > 1 && string.Equals(rFsCaer.Nodes[1].Name, "Cairn Fidair", StringComparison.OrdinalIgnoreCase))
@@ -111,8 +123,9 @@ namespace AOToolbox
                     }
 
                     File.WriteAllText(Path.Combine(baseDir, "cache", "smoke_ok.txt"),
-                        string.Format("OK | Version={0} | Modules={1} | OfficialZones={2} | OreT5PrimaryZones={3} | FsStep2={4} | SafeFsLymJumps={5}",
-                            AppVersion.Version, modules.Count, gTest.AllNodes.Count, oreT5Primary, rFsCaer.Nodes[1].Name, rSafeRing.TotalJumps));
+                        string.Format("OK | Version={0} | FS={1} | MT={2} | BW={3} | LY={4} | TH={5} | TH_LY={6} | Safe={7}",
+                            AppVersion.Version, rFsCaer.TotalJumps, rMtCaer.TotalJumps, rBwCaer.TotalJumps,
+                            rLyCaer.TotalJumps, rThCaer.TotalJumps, rThLy.TotalJumps, rSafeRing.TotalJumps));
                     return 0;
                 }
                 catch (Exception ex)

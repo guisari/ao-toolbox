@@ -350,11 +350,7 @@ namespace AOToolbox.Modules.RoutePlanner
                 }
             }
 
-            bool needsLethal = o.IsLethal || d.IsLethal ||
-                               string.Equals(o.Name, "Caerleon", StringComparison.OrdinalIgnoreCase) ||
-                               string.Equals(d.Name, "Caerleon", StringComparison.OrdinalIgnoreCase);
-
-            ComputedRouteResult r = ComputeRoute(o.Id, null, d.Id, needsLethal ? "underway" : "safe_only", 1000000L);
+            ComputedRouteResult r = ComputeRoute(o.Id, null, d.Id, "shortest", 1000000L);
             totalJumps = r.Found ? r.TotalJumps : 0;
             lethalZones = r.Found ? r.RedZonesCount : 0;
 
@@ -392,7 +388,8 @@ namespace AOToolbox.Modules.RoutePlanner
         {
             RoyalZoneNode origin = GetNode(originIdOrName) ?? GetNode("Martlock");
             RoyalZoneNode dest = GetNode(destIdOrName) ?? GetNode("Caerleon");
-            string strat = string.IsNullOrEmpty(strategy) ? "underway" : strategy.ToLowerInvariant();
+            string strat = string.IsNullOrEmpty(strategy) ? "shortest" : strategy.ToLowerInvariant();
+            if (strat == "underway") strat = "shortest";
 
             List<RoyalZoneNode> validStops = new List<RoyalZoneNode>();
             if (waypoints != null)
@@ -450,7 +447,7 @@ namespace AOToolbox.Modules.RoutePlanner
                 bool neitherRequiresLethal = !segStart.IsLethal && !segEnd.IsLethal &&
                                              !string.Equals(segStart.Name, "Caerleon", StringComparison.OrdinalIgnoreCase) &&
                                              !string.Equals(segEnd.Name, "Caerleon", StringComparison.OrdinalIgnoreCase);
-                if (neitherRequiresLethal && strat != "shortest")
+                if (neitherRequiresLethal && (strat == "min_red" || strat == "safe_only"))
                 {
                     segStrat = "safe_only";
                 }
@@ -461,7 +458,7 @@ namespace AOToolbox.Modules.RoutePlanner
                 if (legNodes == null && segStrat == "safe_only")
                 {
                     usedFallback = true;
-                    legNodes = FindSingleLegDijkstra(segStart, segEnd, "underway", out legEdges);
+                    legNodes = FindSingleLegDijkstra(segStart, segEnd, "shortest", out legEdges);
                 }
 
                 if (legNodes == null)
@@ -491,7 +488,7 @@ namespace AOToolbox.Modules.RoutePlanner
             if (usedFallback)
             {
                 result.UsedSafeFallbackWarning = true;
-                result.WarningMessage = "Atenção: Caerleon é cercada apenas por Zonas Vermelhas Full-Loot. Exibindo a rota oficial de menor exposição via The Underway.";
+                result.WarningMessage = "Atenção: Caerleon é cercada apenas por Zonas Vermelhas Full-Loot. Exibindo a rota real mais curta até Caerleon.";
             }
 
             HashSet<string> stopIds = new HashSet<string>(sequence.Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
@@ -536,13 +533,18 @@ namespace AOToolbox.Modules.RoutePlanner
             }
 
             result.RouteTitle = string.Join(" → ", result.OrderedCityStops.ToArray());
-            if (validStops.Count > 0)
+            if (strat == "shortest")
+            {
+                string uwSuffix = result.UnderwayCount > 0 ? " (usando atalho The Underway)" : "";
+                result.OptimizationNote = string.Format("Rota mais curta garantida: {0} saltos de mapa no total{1}.", result.TotalJumps, uwSuffix);
+            }
+            else if (validStops.Count > 0)
             {
                 result.OptimizationNote = "Rota Multi-Cidades otimizada: coleta pelo anel Azul/Amarelo seguro primeiro e realiza apenas 1 travessia vermelha final.";
             }
             else if (result.UnderwayCount > 0)
             {
-                result.OptimizationNote = string.Format("Rota oficial via The Underway: atravessa apenas {0} Zonas Vermelhas abertas antes de entrar no túnel subterrâneo com Guardas Reais.", result.OpenRedZonesCount);
+                result.OptimizationNote = string.Format("Contorno de menor risco via The Underway: atravessa apenas {0} Zonas Vermelhas abertas.", result.OpenRedZonesCount);
             }
             else if (result.RedZonesCount == 0)
             {
@@ -610,17 +612,26 @@ namespace AOToolbox.Modules.RoutePlanner
             double total = 0;
             for (int i = 0; i < seq.Count - 1; i++)
             {
-                bool safeLeg = !seq[i + 1].IsLethal && !string.Equals(seq[i + 1].Name, "Caerleon", StringComparison.OrdinalIgnoreCase);
+                bool forceSafeLeg = (strat == "safe_only" || strat == "min_red") &&
+                                    !seq[i + 1].IsLethal &&
+                                    !string.Equals(seq[i + 1].Name, "Caerleon", StringComparison.OrdinalIgnoreCase);
                 List<RoyalZoneEdge> edges;
-                List<RoyalZoneNode> nodes = FindSingleLegDijkstra(seq[i], seq[i + 1], safeLeg ? "safe_only" : strat, out edges);
+                List<RoyalZoneNode> nodes = FindSingleLegDijkstra(seq[i], seq[i + 1], forceSafeLeg ? "safe_only" : strat, out edges);
                 if (nodes == null) return 1e9;
 
                 for (int k = 1; k < nodes.Count; k++)
                 {
-                    total += 10.0;
-                    if (nodes[k].Security == ZoneSecurity.Red) total += 220.0;
-                    if (nodes[k].Security == ZoneSecurity.Underway) total += 95.0;
-                    if (nodes[k].GankRisk >= 3) total += 150.0;
+                    total += 100.0;
+                    if (strat != "shortest")
+                    {
+                        if (nodes[k].Security == ZoneSecurity.Red) total += 220.0;
+                        if (nodes[k].Security == ZoneSecurity.Underway) total += 95.0;
+                        if (nodes[k].GankRisk >= 3) total += 150.0;
+                    }
+                    else if (nodes[k].IsLethal)
+                    {
+                        total += 0.5; // Tie-breaker only when jump counts are identical
+                    }
                 }
             }
             return total;
@@ -699,7 +710,7 @@ namespace AOToolbox.Modules.RoutePlanner
                     if (!allowBrecilien && (edge.IsMistsPortal || target.Security == ZoneSecurity.Mists))
                         continue;
 
-                    double stepCost = EvaluateEdgeWeight(edge, target, strategy);
+                    double stepCost = EvaluateEdgeWeight(edge, target, goal, strategy);
                     if (double.IsPositiveInfinity(stepCost)) continue;
 
                     double alt = best + stepCost;
@@ -733,46 +744,61 @@ namespace AOToolbox.Modules.RoutePlanner
             return nodes;
         }
 
-        private static double EvaluateEdgeWeight(RoyalZoneEdge edge, RoyalZoneNode target, string strategy)
+        private static double EvaluateEdgeWeight(RoyalZoneEdge edge, RoyalZoneNode target, RoyalZoneNode goal, string strategy)
         {
             bool isCaerleonUnderway = string.Equals(target.Id, "CenterCity-DNG-01", StringComparison.OrdinalIgnoreCase);
+            double dx = target.X - goal.X;
+            double dy = target.Y - goal.Y;
+            double geomTie = Math.Sqrt(dx * dx + dy * dy) * 0.000001; // < 0.002 per step, purely straightens equal-hop grid diagonals
 
             switch (strategy)
             {
                 case "safe_only":
                     if (target.Security == ZoneSecurity.Red || target.Security == ZoneSecurity.Underway || edge.IsUnderwayTunnel)
                         return double.PositiveInfinity;
-                    return edge.BaseSeconds + (target.Security == ZoneSecurity.Yellow ? 6.0 : 0.0);
-
-                case "shortest":
-                    double shortCost = edge.BaseSeconds;
-                    if (edge.IsUnderwayTunnel) shortCost += 8.0;
-                    if (target.GankRisk >= 3) shortCost += 4.0;
-                    return shortCost;
+                    // Strictly minimum hops within Blue/Yellow safe zones, preferring Blue on ties
+                    return 1.0 + (target.Security == ZoneSecurity.Yellow ? 0.003 : 0.0) + geomTie;
 
                 case "safest_surface":
-                    if (isCaerleonUnderway) return 950.0;
-                    double surfCost = edge.BaseSeconds;
-                    if (target.Security == ZoneSecurity.Yellow) surfCost += 8.0;
-                    if (target.Security == ZoneSecurity.Red || target.Security == ZoneSecurity.Underway) surfCost += 220.0;
-                    if (string.Equals(target.Name, "Wyre Forest", StringComparison.OrdinalIgnoreCase)) surfCost += 280.0;
-                    else if (target.GankRisk >= 3) surfCost += 95.0;
-                    return surfCost;
+                    if (isCaerleonUnderway || edge.IsUnderwayTunnel)
+                        return double.PositiveInfinity;
+                    // Strictly minimum hops on surface without underground passages, avoiding Wyre Forest on equal-hop ties
+                    double surfTie = 0.0;
+                    if (target.Security == ZoneSecurity.Yellow) surfTie += 0.002;
+                    else if (target.IsLethal) surfTie += 0.010;
+                    if (string.Equals(target.Name, "Wyre Forest", StringComparison.OrdinalIgnoreCase)) surfTie += 0.015;
+                    else if (target.GankRisk >= 3) surfTie += 0.006;
+                    return 1.0 + surfTie + geomTie;
 
-                case "underway":
-                default:
-                    double uwCost = edge.BaseSeconds;
-                    if (target.Security == ZoneSecurity.Yellow) uwCost += 6.0;
+                case "min_red":
+                    // Optional detour mode: willing to walk extra Blue/Yellow maps to minimize open Red Zones
+                    double mrCost = 10.0;
+                    if (target.Security == ZoneSecurity.Yellow) mrCost += 1.5;
                     if (isCaerleonUnderway)
                     {
-                        uwCost += 75.0;
+                        mrCost += 18.0;
                     }
                     else if (target.Security == ZoneSecurity.Red || target.Security == ZoneSecurity.Underway)
                     {
-                        uwCost += 260.0;
-                        if (target.GankRisk >= 3) uwCost += 260.0;
+                        mrCost += 65.0;
+                        if (target.GankRisk >= 3) mrCost += 65.0;
                     }
-                    return uwCost;
+                    return mrCost + geomTie;
+
+                case "shortest":
+                default:
+                    // Exact mathematical minimum number of map jumps (1.0 per transition).
+                    // Micro tie-breakers sum to < 0.35 even over 20 hops, so it NEVER adds 1 extra jump,
+                    // while smartly picking safer zones / Underway when two paths have the exact same jump count!
+                    double tie = 0.0;
+                    if (target.Security == ZoneSecurity.Yellow) tie += 0.002;
+                    else if (isCaerleonUnderway) tie += 0.005;
+                    else if (target.IsLethal)
+                    {
+                        tie += 0.009;
+                        if (target.GankRisk >= 3) tie += 0.006;
+                    }
+                    return 1.0 + tie + geomTie;
             }
         }
 
